@@ -8,6 +8,11 @@
     joinRoom,
     RoomError,
   } from "../room.svelte";
+  import {
+    dismissInstallPrompt,
+    installPrompt,
+    promptInstall,
+  } from "../install.svelte";
   import { parseRoomCode } from "../roomCode";
   import type { Language } from "../rules";
 
@@ -186,6 +191,43 @@
       </Button>
     </div>
   </div>
+
+  {#if installPrompt.visible}
+    <div class="install">
+      <div class="install-head">
+        <p class="install-text">
+          {#if installPrompt.canInstall}
+            Install the app to play full screen.
+          {:else}
+            Tap Share, then Add to Home Screen.
+          {/if}
+        </p>
+        <button
+          type="button"
+          class="install-dismiss"
+          aria-label="Dismiss install prompt"
+          onclick={dismissInstallPrompt}
+        >
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+          >
+            <path d="M5 5l14 14"></path>
+            <path d="M19 5L5 19"></path>
+          </svg>
+        </button>
+      </div>
+      {#if installPrompt.canInstall}
+        <Button size="compact" onclick={promptInstall}>Install app</Button>
+      {/if}
+    </div>
+  {/if}
 </PageFrame>
 
 <style>
@@ -346,5 +388,49 @@
       padding: 0 var(--spacing-14);
       font-size: 16px;
     }
+  }
+
+  .install {
+    display: grid;
+    gap: var(--spacing-10);
+    padding: var(--spacing-10) var(--spacing-12);
+    background: var(--colour-yellow);
+    border: 2px solid var(--colour-ink);
+    border-radius: var(--radius-card);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .install-head {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-10);
+  }
+
+  .install-text {
+    flex: 1;
+    margin: 0;
+    padding-top: 4px;
+  }
+
+  .install-dismiss {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 0;
+    background: transparent;
+    border: 2px solid var(--colour-ink);
+    border-radius: 50%;
+    color: var(--colour-ink);
+    cursor: pointer;
+  }
+
+  .install-dismiss:focus-visible {
+    outline: 3px solid var(--colour-white);
+    outline-offset: 2px;
   }
 </style>

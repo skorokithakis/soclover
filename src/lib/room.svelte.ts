@@ -1,4 +1,4 @@
-// This module is the only place that talks to PocketBase and localStorage. Screens read the reactive room state and call the functions here instead of building requests themselves.
+// This module is the only place that talks to PocketBase and the room's localStorage keys. The install prompt module keeps its own dismissal flag. Screens read the reactive room state and call the functions here instead of building requests themselves.
 import PocketBase, {
   ClientResponseError,
   type RecordSubscription,
