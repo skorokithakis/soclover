@@ -90,6 +90,8 @@ Without this setting, every visitor has the address of the proxy. The limiter th
 
 Each push to `master` runs `.github/workflows/deploy.yml`. It runs the type check and the tests, builds the app and publishes it to GitHub Pages.
 
+The build is path-agnostic: it uses relative URLs throughout, so the same `dist` can be served from the root of a domain or from any subpath (for example `games.stavros.io/soclover/`) without rebuilding.
+
 The repository needs these settings:
 
 - Pages source: GitHub Actions.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { buildInviteLink } from "../inviteLink";
   import { leaveRoom, room } from "../room.svelte";
   import { transmit } from "../sound";
   import CloverMark from "./CloverMark.svelte";
@@ -29,9 +30,7 @@
     // Start the sound before the clipboard await. A refused clipboard permission must not silence the code, and the audio must not hold up the feedback for the copy.
     void transmit(roomCode);
     // Wait for the write, so a refused clipboard permission does not show Copied for a link that was never copied.
-    await navigator.clipboard.writeText(
-      `${window.location.origin}/#${roomCode}`,
-    );
+    await navigator.clipboard.writeText(buildInviteLink(roomCode));
     // The badge is the only feedback for a copy, so the code gives way to the word for long enough to read and no longer.
     copied = true;
     window.clearTimeout(copiedTimer);

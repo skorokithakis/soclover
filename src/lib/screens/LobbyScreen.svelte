@@ -6,6 +6,7 @@
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { buildInviteLink } from "../inviteLink";
   import { transmit } from "../sound";
   import {
     PLAYER_LIMIT,
@@ -36,7 +37,7 @@
       return;
     }
 
-    const joinLink = `${window.location.origin}/#${code}`;
+    const joinLink = buildInviteLink(code);
     void QRCode.toDataURL(joinLink, { margin: 1, width: 240 }).then((url) => {
       qrCodeUrl = url;
     });
