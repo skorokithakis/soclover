@@ -105,6 +105,7 @@
   <Button variant="primary" disabled={busy} onclick={handlePlayAgain}>
     Play again
   </Button>
+  <!-- The top bar exit icon leaves from every screen, and the lobby lost its own Leave button for that reason. The owner kept this one on purpose: at the end of a game, play again and leave are the two real choices, so both stay large here. -->
   <Button variant="secondary" disabled={busy} onclick={handleLeave}>
     Leave room
   </Button>

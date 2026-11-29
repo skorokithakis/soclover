@@ -7,7 +7,6 @@
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
   import {
-    leaveRoom,
     PLAYER_LIMIT,
     removePlayer,
     room,
@@ -46,15 +45,6 @@
     busy = true;
     try {
       await startGame();
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function handleLeave(): Promise<void> {
-    busy = true;
-    try {
-      await leaveRoom();
     } finally {
       busy = false;
     }
@@ -138,23 +128,17 @@
 
   <div class="spacer"></div>
 
-  <div class="footer">
-    {#if room.isHost}
-      <div class="start-game">
-        <Button
-          variant="primary"
-          disabled={busy || !canStart}
-          onclick={handleStart}
-        >
-          Start game
-        </Button>
-      </div>
-    {/if}
-
-    <Button variant="quiet" disabled={busy} onclick={handleLeave}>
-      Leave room
-    </Button>
-  </div>
+  {#if room.isHost}
+    <div class="start-game">
+      <Button
+        variant="primary"
+        disabled={busy || !canStart}
+        onclick={handleStart}
+      >
+        Start game
+      </Button>
+    </div>
+  {/if}
 </PageFrame>
 
 {#if removingPlayer !== null}
@@ -293,13 +277,6 @@
 
   .spacer {
     flex-grow: 1;
-  }
-
-  .footer {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--spacing-6);
   }
 
   .start-game {
