@@ -82,7 +82,7 @@
     return length > 9 ? 9 / length : 1;
   }
 
-  // The shadow sits on the tilted face, so it follows the face's outline. A shadow on the untilted outer element stayed square and showed as a detached dark edge behind a tilted card. A box-shadow offset rotates with its element, so multiplying the 3px offset by the inverse of the screen rotation plus the tilt keeps the shadow pointing down and right after the board turns or the card tilts.
+  // The shadow is a drop-shadow on a wrapper in the tilted face's coordinates: it follows the card's outline as the card turns, while its offset stays in the face's frame. A box-shadow on the turning card would swing its offset around with the quarter turn, and a shadow on the untilted outer element stayed square and showed as a detached dark edge behind a tilted card. Multiplying the 3px offset by the inverse of the screen rotation plus the tilt keeps it pointing down and right after the board turns or the card tilts.
   const shadowRadians = $derived(((shadowRotation + tilt) * Math.PI) / 180);
   const shadowOffsetX = $derived(
     Math.cos(shadowRadians) + Math.sin(shadowRadians),
@@ -121,25 +121,28 @@
   {onpointerdown}
 >
   <div class="face" style:transform={`rotate(${tilt}deg)`}>
-    <div class="turn" style:transform={`rotate(${animatedTurn}deg)`}>
-      {#each edges as edge (edge.name)}
-        <div
-          class="edge"
-          class:outer={outerEdges.includes(edge.name)}
-          class:long={Array.from(words[edge.name]).length > 8}
-          style:--word-scale={edgeFontScale(words[edge.name])}
-          style:transform={`rotate(${edge.rotation}deg)`}
-        >
-          {words[edge.name]}
-        </div>
-      {/each}
+    <!-- The wrapper carries the shadow so it can sit in the tilted face's coordinates and stay outside the turning card. -->
+    <div class="turn-frame">
+      <div class="turn" style:transform={`rotate(${animatedTurn}deg)`}>
+        {#each edges as edge (edge.name)}
+          <div
+            class="edge"
+            class:outer={outerEdges.includes(edge.name)}
+            class:long={Array.from(words[edge.name]).length > 8}
+            style:--word-scale={edgeFontScale(words[edge.name])}
+            style:transform={`rotate(${edge.rotation}deg)`}
+          >
+            {words[edge.name]}
+          </div>
+        {/each}
 
-      <div class="clover">
-        <!-- The owner asked for a larger clover: 36px on a 118px card. The words sit about 19px in from each edge, so above about 40px the clover would crowd them. -->
-        <CloverMark
-          size="calc(var(--word-card-font-size, 12px) * 36 / 12)"
-          colour="var(--colour-clover)"
-        />
+        <div class="clover">
+          <!-- The owner asked for a larger clover: 36px on a 118px card. The words sit about 19px in from each edge, so above about 40px the clover would crowd them. -->
+          <CloverMark
+            size="calc(var(--word-card-font-size, 12px) * 36 / 12)"
+            colour="var(--colour-clover)"
+          />
+        </div>
       </div>
     </div>
 
@@ -208,20 +211,28 @@
   .face {
     position: absolute;
     inset: 0;
-    background: var(--colour-surface);
-    border: 2px solid var(--colour-ink);
-    border-radius: inherit;
-    box-shadow: calc(
-        var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-x, 1)
-      )
-      calc(var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-y, 1))
-      0 var(--colour-ink);
     transition: transform 250ms ease;
+  }
+
+  /* The wrapping layer is where the shadow lives, so the shadow can follow the turning card's outline without rotating with it. No transition on the filter: interpolating the offset while the card turns would make the shadow drift. */
+  .turn-frame {
+    position: absolute;
+    inset: 0;
+    filter: drop-shadow(
+      calc(var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-x, 1))
+        calc(
+          var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-y, 1)
+        )
+        0 var(--colour-ink)
+    );
   }
 
   .turn {
     position: absolute;
     inset: 0;
+    background: var(--colour-surface);
+    border: 2px solid var(--colour-ink);
+    border-radius: calc(var(--word-card-font-size, 12px) * 14 / 12);
     transition: transform 250ms ease;
   }
 
@@ -270,10 +281,11 @@
     align-items: center;
   }
 
+  /* The 2px in the name tag and mark offsets is the card border's width. The border moved from .face to the turning layer, so these offsets now start from the outer edge and add the border to stay where they were. */
   .name-tag {
     position: absolute;
-    top: calc(var(--word-card-font-size, 12px) * -12 / 12);
-    left: calc(var(--word-card-font-size, 12px) * 8 / 12);
+    top: calc(var(--word-card-font-size, 12px) * -12 / 12 + 2px);
+    left: calc(var(--word-card-font-size, 12px) * 8 / 12 + 2px);
     padding: 1px calc(var(--word-card-font-size, 12px) * 8 / 12);
     background: var(--colour-lilac);
     border: 2px solid var(--colour-ink);
@@ -299,8 +311,8 @@
 
   .mark {
     position: absolute;
-    top: calc(var(--word-card-font-size, 12px) * -9 / 12);
-    right: calc(var(--word-card-font-size, 12px) * -9 / 12);
+    top: calc(var(--word-card-font-size, 12px) * -9 / 12 + 2px);
+    right: calc(var(--word-card-font-size, 12px) * -9 / 12 + 2px);
     width: calc(var(--word-card-font-size, 12px) * 28 / 12);
     height: calc(var(--word-card-font-size, 12px) * 28 / 12);
     display: flex;
