@@ -195,6 +195,18 @@
   {#snippet rest()}
     <form class="form" onsubmit={handleJoin}>
       <div class="field">
+        <label for="player-name">Your name</label>
+        <input
+          id="player-name"
+          class="input"
+          type="text"
+          bind:value={name}
+          maxlength={20}
+          autocomplete="name"
+        />
+      </div>
+
+      <div class="field">
         <label for="room-code">Room code</label>
         <div class="code-row">
           <input
@@ -234,18 +246,6 @@
         </div>
       </div>
 
-      <div class="field">
-        <label for="player-name">Your name</label>
-        <input
-          id="player-name"
-          class="input"
-          type="text"
-          bind:value={name}
-          maxlength={20}
-          autocomplete="name"
-        />
-      </div>
-
       <Button type="submit" variant="primary" disabled={busy || !canJoin}>
         Join room
       </Button>
@@ -254,8 +254,6 @@
     {#if errorMessage !== ""}
       <p class="error" role="alert">{errorMessage}</p>
     {/if}
-
-    <div class="spacer"></div>
 
     <div class="divider">
       <div class="divider-line"></div>
@@ -289,6 +287,8 @@
         </Button>
       </div>
     </div>
+
+    <div class="spacer"></div>
 
     {#if installPrompt.visible}
       <div class="install">
