@@ -67,10 +67,10 @@ The hook registers the cron job `soclover_cleanup`, which runs every hour. The f
 In Settings > Application, enable rate limiting and add one rule:
 
 - Label: `soclover_games:list`
-- Max requests: 10
+- Max requests: 20
 - Duration: 60 seconds
 
-This rule limits the only route that accepts the short room code. Without it, a script can try every code.
+This rule limits the only route that accepts the short room code. Without it, a script can try every code. Each new player uses one request, and phones on the same Wi-Fi usually share one address. A limit of 20 lets a full room of 16 players join within one minute from one network.
 
 The limiter applies to the whole instance. PocketBase suggests default rules, such as `*:create` and `/api/`. They apply to every app on the instance, so check them before you save.
 
