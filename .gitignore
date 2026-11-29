@@ -3,3 +3,4 @@ dist
 .tickets/
 pocketbase/pocketbase
 pocketbase/pb_data/
+pocketbase/pb_migrations/

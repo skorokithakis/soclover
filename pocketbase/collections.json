@@ -1,0 +1,253 @@
+[
+  {
+    "id": "soclovergames01",
+    "name": "soclover_games",
+    "type": "base",
+    "system": false,
+    "listRule": "@request.context != \"realtime\" && code = @request.headers.x_room_code",
+    "viewRule": "",
+    "createRule": "@request.body.code:isset = false",
+    "updateRule": "@request.body.code:isset = false",
+    "deleteRule": null,
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "[A-Z]{5}",
+        "help": "",
+        "hidden": false,
+        "id": "textsoclover001",
+        "max": 5,
+        "min": 5,
+        "name": "code",
+        "pattern": "^[A-Z]{5}$",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "selectsoclover01",
+        "maxSelect": 1,
+        "name": "language",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "select",
+        "values": ["en", "el"]
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "selectsoclover02",
+        "maxSelect": 1,
+        "name": "phase",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "select",
+        "values": ["lobby", "clues", "guess", "results"]
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "numbersoclover01",
+        "max": null,
+        "min": 0,
+        "name": "current_index",
+        "onlyInt": true,
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "number"
+      },
+      {
+        "hidden": false,
+        "id": "autodatesoclvr1",
+        "name": "created",
+        "onCreate": true,
+        "onUpdate": false,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      },
+      {
+        "hidden": false,
+        "id": "autodatesoclvr2",
+        "name": "updated",
+        "onCreate": true,
+        "onUpdate": true,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_soclover_games_code ON soclover_games (code)"
+    ]
+  },
+  {
+    "id": "socloverplayers",
+    "name": "soclover_players",
+    "type": "base",
+    "system": false,
+    "listRule": "game = @request.headers.x_room_id",
+    "viewRule": "game = @request.headers.x_room_id",
+    "createRule": "game = @request.headers.x_room_id && game.phase = \"lobby\"",
+    "updateRule": "game = @request.headers.x_room_id && @request.body.game:isset = false",
+    "deleteRule": "game = @request.headers.x_room_id && (game.phase = \"lobby\" || game.phase = \"results\")",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "soclovergames01",
+        "help": "",
+        "hidden": false,
+        "id": "relationsoclvr1",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "game",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "textsoclover002",
+        "max": 20,
+        "min": 0,
+        "name": "name",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "jsonsoclover001",
+        "maxSize": 0,
+        "name": "cards",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "jsonsoclover002",
+        "maxSize": 0,
+        "name": "clues",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "jsonsoclover003",
+        "maxSize": 0,
+        "name": "guess",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "boolsoclover001",
+        "name": "clues_locked",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "bool"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "selectsoclover03",
+        "maxSelect": 1,
+        "name": "guess_state",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "select",
+        "values": ["first", "second", "done"]
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "numbersoclover02",
+        "max": null,
+        "min": 0,
+        "name": "score",
+        "onlyInt": true,
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "number"
+      },
+      {
+        "hidden": false,
+        "id": "autodatesoclvr1",
+        "name": "created",
+        "onCreate": true,
+        "onUpdate": false,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      },
+      {
+        "hidden": false,
+        "id": "autodatesoclvr2",
+        "name": "updated",
+        "onCreate": true,
+        "onUpdate": true,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_soclover_players_game_name ON soclover_players (game, name)"
+    ]
+  }
+]
