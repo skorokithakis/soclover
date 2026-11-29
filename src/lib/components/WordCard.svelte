@@ -27,7 +27,7 @@
     outerEdges?: readonly CardEdge[];
     showTick?: boolean;
     showCross?: boolean;
-    /** The screen's rotation around the card, so the hard shadow can stay at the screen's bottom right. */
+    /** The screen's rotation around the card, so the hard shadow can stay at the screen's bottom right and the tick or cross can stay upright. */
     shadowRotation?: number;
     /** Turns the card into a drag source. Leaving it out keeps the card read only. */
     onpointerdown?: (event: PointerEvent) => void;
@@ -144,6 +144,7 @@
         class="mark"
         class:tick={showTick}
         class:cross={showCross}
+        style:transform={`rotate(${-shadowRotation}deg)`}
         aria-hidden="true"
       >
         <svg
@@ -218,7 +219,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .face,
-    .turn {
+    .turn,
+    .mark {
       transition: none;
     }
   }
@@ -296,6 +298,8 @@
     align-items: center;
     border: 2px solid var(--colour-ink);
     border-radius: 50%;
+    /* The counter-rotation must animate exactly like the board's turn in CloverBoard, so the icon stays upright during the turn too. */
+    transition: transform 250ms ease;
   }
 
   .mark.tick {
