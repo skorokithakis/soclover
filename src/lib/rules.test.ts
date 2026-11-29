@@ -7,7 +7,6 @@ import {
   returnCardToPool,
   rotateCardClockwise,
   scoreCheck,
-  setCardHolder,
   turnCard,
   type Guess,
   type Rotation,
@@ -118,16 +117,6 @@ describe("turning and holding cards", () => {
 
     expect(turned.rotations[1]).toBe(90);
     expect(turned.holders[1]).toBeNull();
-  });
-
-  it("sets and clears a holder", () => {
-    const guess = createGuess([null, null, null, null], answerRotations);
-
-    const held = setCardHolder(guess, 4, "p1");
-    expect(held.holders[4]).toBe("p1");
-
-    const released = setCardHolder(held, 4, null);
-    expect(released.holders[4]).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mergeChanges, PlayerWriteQueue } from "./playerWrites";
+import { PlayerWriteQueue } from "./playerWrites";
 
 interface Change {
   value: number;
@@ -23,16 +23,6 @@ function deferred<Record>(): {
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
-
-describe("mergeChanges", () => {
-  it("lets later absolute fields win without dropping earlier ones", () => {
-    expect(mergeChanges(null, { value: 1 })).toEqual({ value: 1 });
-    expect(mergeChanges({ value: 1, extra: "first" }, { value: 2 })).toEqual({
-      value: 2,
-      extra: "first",
-    });
-  });
-});
 
 describe("PlayerWriteQueue", () => {
   it("writes one change at a time and merges the waiting changes", async () => {

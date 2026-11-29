@@ -11,6 +11,7 @@ import {
   check,
   deal,
   placeCard,
+  releaseAllHolders,
   returnCardToPool,
   scoreCheck,
   setCardHolder,
@@ -25,12 +26,16 @@ import {
 
 export const MINIMUM_PLAYERS = 3;
 
-export type DropTarget = SlotIndex | "pool" | null;
+type DropTarget = SlotIndex | "pool" | null;
 
 export async function startGame(): Promise<void> {
   const game = room.game;
   if (game === null) {
     throw new Error("There is no room.");
+  }
+  // Another client may have started the game just before this press. Dealing again would replace cards that are already in play.
+  if (game.phase !== "lobby") {
+    return;
   }
 
   const players = room.players;
@@ -89,7 +94,7 @@ export async function advanceToGuessWhenAllLocked(): Promise<void> {
   if (game === null || game.phase !== "clues") {
     return;
   }
-  if (!room.players.every((player) => player.clues_locked)) {
+  if (!room.roundPlayers.every((player) => player.clues_locked)) {
     return;
   }
   if (hasPendingPlayerWrites()) {
@@ -160,7 +165,9 @@ export async function checkGuess(): Promise<void> {
   const attempt = player.guess_state === "second" ? "second" : "first";
   const correctCount = check(guess).length;
   const failedFirstCheck = attempt === "first" && correctCount < SLOT_COUNT;
-  const nextGuess = failedFirstCheck ? applyFirstCheck(guess) : guess;
+  const nextGuess = failedFirstCheck
+    ? applyFirstCheck(guess)
+    : releaseAllHolders(guess);
   const nextState = failedFirstCheck ? "second" : "done";
   const score = scoreCheck(guess, attempt);
 
@@ -178,7 +185,8 @@ export async function nextClover(): Promise<void> {
     return;
   }
 
-  const player = room.players[game.current_index];
+  const players = room.roundPlayers;
+  const player = players[game.current_index];
   if (player === undefined || player.guess_state !== "done") {
     return;
   }
@@ -187,7 +195,7 @@ export async function nextClover(): Promise<void> {
   }
 
   const nextIndex = game.current_index + 1;
-  if (nextIndex >= room.players.length) {
+  if (nextIndex >= players.length) {
     await updateGame({ phase: "results" });
     return;
   }
@@ -199,7 +207,7 @@ function requireActiveClover(): { player: PlayerRecord; guess: Guess } {
   if (game === null || game.phase !== "guess") {
     throw new Error("There is no clover in play.");
   }
-  const player = room.players[game.current_index];
+  const player = room.roundPlayers[game.current_index];
   if (player === undefined || player.guess === null) {
     throw new Error("The clover in play has no guess.");
   }

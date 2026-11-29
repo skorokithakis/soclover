@@ -40,14 +40,19 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # The app throws at run time when this is empty, so a bad variable would
-      # publish a broken site. Fail here instead, without echoing the value.
+      # The app throws at run time when this is empty, and the published site
+      # must not talk to an insecure instance, so a bad variable would publish
+      # a broken site. Fail here instead, without echoing the value.
       - name: Check VITE_POCKETBASE_URL
         env:
           VITE_POCKETBASE_URL: ${{ vars.VITE_POCKETBASE_URL }}
         run: |
           if [ -z "$VITE_POCKETBASE_URL" ]; then
             echo "::error::Repository variable VITE_POCKETBASE_URL is empty. Set it under Settings > Secrets and variables > Actions > Variables."
+            exit 1
+          fi
+          if [[ ! "$VITE_POCKETBASE_URL" =~ ^https://[^/[:space:]]+ ]]; then
+            echo "::error::Repository variable VITE_POCKETBASE_URL must be an https:// URL."
             exit 1
           fi
 

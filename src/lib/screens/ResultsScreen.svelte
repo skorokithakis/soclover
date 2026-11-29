@@ -9,11 +9,11 @@
 
   let busy = $state(false);
 
-  const players = $derived(room.players);
+  const roundPlayers = $derived(room.roundPlayers);
   const teamScore = $derived(
-    players.reduce((total, player) => total + player.score, 0),
+    roundPlayers.reduce((total, player) => total + player.score, 0),
   );
-  const maximumScore = $derived(players.length * FIRST_CHECK_SCORE);
+  const maximumScore = $derived(roundPlayers.length * FIRST_CHECK_SCORE);
 
   async function handlePlayAgain(): Promise<void> {
     busy = true;
@@ -45,9 +45,9 @@
     <div class="team-summary">
       <h1>Team score</h1>
       <div class="team-detail">
-        {players.length}
-        {players.length === 1 ? "clover" : "clovers"}, {FIRST_CHECK_SCORE} points
-        each
+        {roundPlayers.length}
+        {roundPlayers.length === 1 ? "clover" : "clovers"}, {FIRST_CHECK_SCORE}
+        points each
       </div>
     </div>
     <div class="team-points">
@@ -57,7 +57,7 @@
   </div>
 
   <div class="player-list">
-    {#each players as player, index (player.id)}
+    {#each roundPlayers as player, index (player.id)}
       <div class="player">
         <PlayerAvatar name={player.name} colourIndex={index} size={34} />
         <div class="player-detail">

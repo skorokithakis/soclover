@@ -10,12 +10,7 @@ export const SLOT_COUNT = 4;
 export const FIRST_CHECK_SCORE = 6;
 export const MAX_CLUE_LENGTH = 20;
 
-// A card stores its words in clockwise order starting at the top. Rotating the array by one position is therefore the same as a clockwise quarter turn, which is why a turn from the top edge goes to the right edge.
-export const EDGE_TOP = 0;
-export const EDGE_RIGHT = 1;
-export const EDGE_BOTTOM = 2;
-export const EDGE_LEFT = 3;
-
+// A card stores its words in clockwise order starting at the top, so the four entries are the top, right, bottom and left edges.
 export const ROTATIONS = [0, 90, 180, 270] as const;
 export type Rotation = (typeof ROTATIONS)[number];
 
@@ -58,15 +53,12 @@ export interface Guess {
   ];
 }
 
-export interface PlayerDeal {
+interface PlayerDeal {
   cards: Cards;
   guess: Guess;
 }
 
-export type LeafWords = [string, string];
-export type Leaves = [LeafWords, LeafWords, LeafWords, LeafWords];
-
-export type CheckAttempt = "first" | "second";
+type CheckAttempt = "first" | "second";
 
 const wordsByLanguage: Record<Language, readonly string[]> = {
   en: englishWords,
@@ -237,6 +229,11 @@ export function setCardHolder(
   return { ...guess, holders };
 }
 
+// A check ends the attempt, so a card that a teammate is still holding must not stay held after the same write.
+export function releaseAllHolders(guess: Guess): Guess {
+  return { ...guess, holders: [null, null, null, null, null] };
+}
+
 // The first check locks the cards that are already right and sends the rest back to the pool with their current rotation, so the team can turn them again on the second try. Ticks belong to slots, which is why only the fixed list changes beyond the cards that move.
 export function applyFirstCheck(guess: Guess): Guess {
   const fixed = check(guess);
@@ -265,17 +262,6 @@ export function applyFirstCheck(guess: Guess): Guess {
     fixed: [...fixed],
     holders: [null, null, null, null, null],
   };
-}
-
-// The clue writer reads the answer cards, so this always uses the answer orientation. It returns the two words each leaf faces, in leaf order.
-export function leafWords(cards: Cards): Leaves {
-  const [topLeft, topRight, bottomLeft, bottomRight] = cards;
-  return [
-    [topLeft[EDGE_TOP], topRight[EDGE_TOP]],
-    [topRight[EDGE_RIGHT], bottomRight[EDGE_RIGHT]],
-    [bottomLeft[EDGE_BOTTOM], bottomRight[EDGE_BOTTOM]],
-    [topLeft[EDGE_LEFT], bottomLeft[EDGE_LEFT]],
-  ];
 }
 
 // A phone keyboard can leave a trailing space, and a space alone is not a clue. Trimming on save means a reload and the lock check agree about which leaves are filled.

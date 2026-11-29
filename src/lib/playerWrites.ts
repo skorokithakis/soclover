@@ -1,5 +1,5 @@
 // The write queue is a plain class so that its ordering and merge rules can be tested without a browser. The room module supplies the PocketBase write, the local preview and the post-drain refresh.
-export interface PlayerWriteQueueOptions<Change, Record> {
+interface PlayerWriteQueueOptions<Change, Record> {
   write: (change: Change) => Promise<Record>;
   /** Applies the server's response only when no later change is waiting behind it. */
   apply: (record: Record) => void;
@@ -11,7 +11,7 @@ interface Waiter<Record> {
   reject: (error: unknown) => void;
 }
 
-export function mergeChanges<Change extends object>(
+function mergeChanges<Change extends object>(
   pending: Change | null,
   next: Change,
 ): Change {

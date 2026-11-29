@@ -18,7 +18,7 @@
     type CardEdge,
     type CardWords,
   } from "../components/WordCard.svelte";
-  import { room } from "../room.svelte";
+  import { room, type GuessState } from "../room.svelte";
   import {
     FIRST_CHECK_SCORE,
     SLOT_COUNT,
@@ -39,6 +39,7 @@
     size: number;
     moved: boolean;
     authorId: string;
+    attempt: GuessState | "";
   }
 
   type Holder =
@@ -61,9 +62,9 @@
   let drag = $state<DragState | null>(null);
   let busy = $state(false);
 
-  const players = $derived(room.players);
+  const roundPlayers = $derived(room.roundPlayers);
   const authorIndex = $derived(room.game?.current_index ?? 0);
-  const author = $derived(players[authorIndex] ?? null);
+  const author = $derived(roundPlayers[authorIndex] ?? null);
   const authorIsLocal = $derived(
     author !== null && author.id === room.playerId,
   );
@@ -78,7 +79,7 @@
       ? 0
       : guess.slots.filter((cardIndex) => cardIndex !== null).length,
   );
-  const lastClover = $derived(authorIndex >= players.length - 1);
+  const lastClover = $derived(authorIndex >= roundPlayers.length - 1);
   const correctCount = $derived(fixedSlots.length);
   const resultPoints = $derived(author?.score ?? 0);
 
@@ -86,7 +87,7 @@
     if (author === null) {
       return "";
     }
-    const clover = `Clover ${authorIndex + 1} of ${players.length}`;
+    const clover = `Clover ${authorIndex + 1} of ${roundPlayers.length}`;
     if (done) {
       return `${clover}. Done.`;
     }
@@ -181,11 +182,13 @@
     if (holderId === null) {
       return null;
     }
-    const holderIndex = players.findIndex((player) => player.id === holderId);
+    const holderIndex = roundPlayers.findIndex(
+      (player) => player.id === holderId,
+    );
     if (holderIndex === -1) {
       return null;
     }
-    return { name: players[holderIndex].name, colourIndex: holderIndex };
+    return { name: roundPlayers[holderIndex].name, colourIndex: holderIndex };
   }
 
   function holderPropsFor(cardIndex: CardIndex): Holder {
@@ -197,6 +200,13 @@
 
   function isDragging(cardIndex: CardIndex): boolean {
     return drag !== null && drag.moved && drag.cardIndex === cardIndex;
+  }
+
+  // The gesture belongs to one clover and one attempt. A change to either makes its card index and its drop target meaningless, so the gesture ends without a write.
+  function gestureIsStale(gesture: DragState): boolean {
+    return (
+      gesture.authorId !== (author?.id ?? "") || gesture.attempt !== guessState
+    );
   }
 
   function slotPointerHandler(
@@ -247,12 +257,17 @@
       size: element.getBoundingClientRect().width,
       moved: false,
       authorId: author?.id ?? "",
+      attempt: guessState,
     };
     event.preventDefault();
   }
 
   function handlePointerMove(event: PointerEvent): void {
     if (drag === null || event.pointerId !== drag.pointerId) {
+      return;
+    }
+    if (gestureIsStale(drag)) {
+      drag = null;
       return;
     }
 
@@ -282,11 +297,11 @@
     const finished = drag;
     drag = null;
 
-    if (!finished.moved) {
-      void turnGuessCard(finished.cardIndex);
+    if (gestureIsStale(finished)) {
       return;
     }
-    if (finished.authorId !== author?.id || done) {
+    if (!finished.moved) {
+      void turnGuessCard(finished.cardIndex);
       return;
     }
 
@@ -314,7 +329,7 @@
     }
     const cancelled = drag;
     drag = null;
-    if (cancelled.moved) {
+    if (cancelled.moved && !gestureIsStale(cancelled)) {
       void dropCard(cancelled.cardIndex, null);
     }
   }
@@ -331,6 +346,18 @@
       busy = false;
     }
   }
+
+  // A gesture can become stale without another pointer event, for example when the next clover arrives through the subscription. Clearing it here also removes the card that follows the finger.
+  $effect(() => {
+    const currentAuthorId = author?.id ?? "";
+    const attempt = guessState;
+    if (drag === null) {
+      return;
+    }
+    if (drag.authorId !== currentAuthorId || drag.attempt !== attempt) {
+      drag = null;
+    }
+  });
 
   $effect(() => {
     const move = (event: PointerEvent): void => handlePointerMove(event);
@@ -469,15 +496,15 @@
   {#if authorIsLocal && !done}
     <div class="author-footer">
       <div class="guesser-avatars">
-        {#each players as player, index (player.id)}
+        {#each roundPlayers as player, index (player.id)}
           {#if player.id !== author?.id}
             <PlayerAvatar name={player.name} colourIndex={index} size={36} />
           {/if}
         {/each}
       </div>
       <div class="guesser-count">
-        {players.length - 1}
-        {players.length - 1 === 1 ? "player guesses" : "players guess"}
+        {roundPlayers.length - 1}
+        {roundPlayers.length - 1 === 1 ? "player guesses" : "players guess"}
       </div>
     </div>
   {/if}

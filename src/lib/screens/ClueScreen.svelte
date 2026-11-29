@@ -45,6 +45,7 @@
   let initializedPlayerId: string | null = null;
 
   const localPlayer = $derived(room.localPlayer);
+  const roundPlayers = $derived(room.roundPlayers);
   const cards = $derived(localPlayer?.cards ?? null);
   const answerCards = $derived(cards === null ? [] : cards.slice(0, 4));
   // The board turns counterclockwise, so the leaf order top, right, bottom, left matches the order of the clue writes.
@@ -52,7 +53,7 @@
   const locked = $derived(localPlayer?.clues_locked ?? false);
   const filledCount = $derived(countFilledClues(draftClues));
   const lockedCount = $derived(
-    room.players.filter((player) => player.clues_locked).length,
+    roundPlayers.filter((player) => player.clues_locked).length,
   );
 
   // A reload must start from the saved clues, but a server event after that must not replace text that is being typed. The player id is the marker that this screen now owns the draft.
@@ -66,10 +67,10 @@
 
   // Every client that sees the finished table advances it. The action writes the same target state from every client, so two phones doing this at once cannot disagree.
   $effect(() => {
-    if (room.game?.phase !== "clues" || room.players.length === 0) {
+    if (room.game?.phase !== "clues" || roundPlayers.length === 0) {
       return;
     }
-    if (!room.players.every((player) => player.clues_locked)) {
+    if (!roundPlayers.every((player) => player.clues_locked)) {
       return;
     }
     void advanceToGuessWhenAllLocked();
@@ -202,7 +203,7 @@
 
   <div class="players-row">
     <div class="avatars">
-      {#each room.players as player, index (player.id)}
+      {#each roundPlayers as player, index (player.id)}
         <PlayerAvatar
           name={player.name}
           colourIndex={index}
@@ -212,7 +213,7 @@
       {/each}
     </div>
     <div class="finished-count">
-      {lockedCount} of {room.players.length} finished
+      {lockedCount} of {roundPlayers.length} finished
     </div>
   </div>
 

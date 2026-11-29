@@ -84,7 +84,7 @@ The repository needs these settings:
 
 - Pages source: GitHub Actions.
 - Pages custom domain: `soclover.stavros.io`. The file `public/CNAME` holds the same name.
-- Actions variable `VITE_POCKETBASE_URL`: the public URL of the PocketBase instance. The workflow stops when this variable is empty.
+- Actions variable `VITE_POCKETBASE_URL`: the public URL of the PocketBase instance. The workflow stops when this variable is empty or is not an `https://` URL.
 
 ## Design
 

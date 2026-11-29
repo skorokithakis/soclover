@@ -36,12 +36,12 @@ export interface PlayerRecord {
 }
 
 // The code is deliberately missing because the server rejects a game update that submits it.
-export type GameUpdate = Partial<
+type GameUpdate = Partial<
   Pick<GameRecord, "language" | "phase" | "current_index">
 >;
 
 // The game relation is deliberately missing because the server rejects a player update that submits it.
-export type PlayerUpdate = Partial<
+type PlayerUpdate = Partial<
   Pick<
     PlayerRecord,
     | "name"
@@ -54,7 +54,7 @@ export type PlayerUpdate = Partial<
   >
 >;
 
-export type RoomFailure =
+type RoomFailure =
   "unknown-code" | "room-full" | "game-started" | "rate-limited" | "name-taken";
 
 const FAILURE_MESSAGES: Record<RoomFailure, string> = {
@@ -76,7 +76,7 @@ export class RoomError extends Error {
   }
 }
 
-export type RoomStatus = "idle" | "restoring" | "ready";
+type RoomStatus = "idle" | "restoring" | "ready";
 
 export const PLAYER_LIMIT = 6;
 const NAME_STORAGE_KEY = "soclover.name";
@@ -96,6 +96,11 @@ class RoomSession {
     return (
       this.players.find((candidate) => candidate.id === this.playerId) ?? null
     );
+  }
+
+  // A player who joins while Start game writes the deals has no cards and takes no part in the round. Every phase that plays the round reads this list so that player neither holds a lock nor takes a turn.
+  get roundPlayers(): PlayerRecord[] {
+    return this.players.filter((player) => player.cards !== null);
   }
 
   get host(): PlayerRecord | null {
@@ -122,6 +127,10 @@ pb.beforeSend = (url, options) => {
 let sessionVersion = 0;
 // A reload reads a snapshot while realtime events keep arriving. This counter lets the reload notice that its snapshot is already stale and read again instead of overwriting the event.
 let realtimeEventVersion = 0;
+// A write response changes the screen without a realtime event. A reload that started before it would otherwise apply the older snapshot over the newer value.
+let writeResponseVersion = 0;
+// sessionVersion changes on every reload as well, so a write cannot use it to tell whether its own session still exists. This identity changes only when a session starts or ends.
+let sessionIdentity = 0;
 let unsubscribeConnect: UnsubscribeFunc | null = null;
 let unsubscribeGame: UnsubscribeFunc | null = null;
 let unsubscribePlayers: UnsubscribeFunc | null = null;
@@ -208,11 +217,16 @@ export async function leaveRoom(): Promise<void> {
 
 export async function updateGame(change: GameUpdate): Promise<GameRecord> {
   const game = requireGame();
+  const identity = sessionIdentity;
   // The game changes on its own only as full target states, so overlapping writes agree. PocketBase would otherwise cancel an earlier write that is still in flight, which turns a harmless race into a failed action.
   const updated = await pb
     .collection<GameRecord>("soclover_games")
     .update(game.id, change, { requestKey: null });
-  room.game = updated;
+  // A leave can finish while this write is on the wire, and the response must not put a room back on the Join screen.
+  if (identity === sessionIdentity) {
+    room.game = updated;
+    writeResponseVersion++;
+  }
   return updated;
 }
 
@@ -255,10 +269,19 @@ function getPlayerWriteQueue(
     return existing;
   }
 
+  // The queue outlives a leave until its last write returns, so it keeps the session that created it and drops results from an older one.
+  const identity = sessionIdentity;
   const queue = new PlayerWriteQueue<PlayerUpdate, PlayerRecord>({
     write: (change) => writePlayerRecord(playerId, change),
-    apply: applyServerPlayer,
+    apply: (record) => {
+      if (identity === sessionIdentity) {
+        applyServerPlayer(record);
+      }
+    },
     onDrain: ({ skippedEvent, error }) => {
+      if (identity !== sessionIdentity) {
+        return;
+      }
       // A failed write leaves the preview ahead of the server. A skipped event means another player changed the record while the queue was busy. Both cases need one read of the stored record.
       if (error !== null || skippedEvent) {
         void refreshPlayerAfterWrites(playerId);
@@ -290,6 +313,7 @@ function applyServerPlayer(record: PlayerRecord): void {
   }
 
   bumpPlayerStateVersion(record.id);
+  writeResponseVersion++;
   const isKnownPlayer = room.players.some(
     (candidate) => candidate.id === record.id,
   );
@@ -314,6 +338,7 @@ async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
   }
 
   const version = playerStateVersions.get(playerId) ?? 0;
+  const identity = sessionIdentity;
   try {
     const game = requireGame();
     const record = await pb
@@ -322,6 +347,10 @@ async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
         headers: { "X-Room-Id": game.id },
         requestKey: null,
       });
+
+    if (identity !== sessionIdentity) {
+      return;
+    }
 
     const currentQueue = playerWriteQueues.get(playerId);
     if (
@@ -356,6 +385,7 @@ async function activate(
   players: PlayerRecord[],
   playerId: string,
 ): Promise<void> {
+  sessionIdentity++;
   activeRoomId = game.id;
   room.game = game;
   room.players = sortPlayers(players);
@@ -367,6 +397,7 @@ async function activate(
 
 async function resetSession(): Promise<void> {
   sessionVersion++;
+  sessionIdentity++;
   await stopSync();
   activeRoomId = null;
   playerWriteQueues.clear();
@@ -387,6 +418,19 @@ async function createPlayerRecord(
       .collection<PlayerRecord>("soclover_players")
       .create({ game: gameId, name }, { headers: { "X-Room-Id": gameId } });
   } catch (error) {
+    // The create rule refuses a new player once Start game has moved the phase, and PocketBase reports that rule failure as a bad request. Reading the game separates that case from every other bad request.
+    if (
+      error instanceof ClientResponseError &&
+      error.status === 400 &&
+      !isUniqueNameError(error)
+    ) {
+      const game = await pb
+        .collection<GameRecord>("soclover_games")
+        .getOne(gameId, { requestKey: null });
+      if (game.phase !== "lobby") {
+        throw new RoomError("game-started");
+      }
+    }
     throw translateError(error, {
       forbidden: "game-started",
       nameTaken: true,
@@ -432,6 +476,9 @@ async function startSync(): Promise<void> {
   unsubscribePlayers = await pb
     .collection<PlayerRecord>("soclover_players")
     .subscribe("*", applyPlayerEvent, { headers: { x_room_id: game.id } });
+
+  // A change can land after the join read but before the subscriptions are active, and PocketBase does not replay missed events. One read after every subscription closes that gap.
+  await reloadRoom();
 }
 
 async function stopSync(): Promise<void> {
@@ -461,6 +508,7 @@ async function reloadRoom(): Promise<void> {
 
   while (true) {
     const eventVersionAtStart = realtimeEventVersion;
+    const writeVersionAtStart = writeResponseVersion;
     const [game, players] = await Promise.all([
       pb
         .collection<GameRecord>("soclover_games")
@@ -472,8 +520,11 @@ async function reloadRoom(): Promise<void> {
       return;
     }
 
-    // Events applied while the requests were in flight are newer than this snapshot, so reading again is the only safe way to apply a full state. Events keep changing the state between reads, which is what keeps the screen live even if a steady stream delays the snapshot.
-    if (eventVersionAtStart !== realtimeEventVersion) {
+    // Events or local write responses applied while the requests were in flight are newer than this snapshot, so reading again is the only safe way to apply a full state. Changes keep arriving between reads, which is what keeps the screen live even if a steady stream delays the snapshot.
+    if (
+      eventVersionAtStart !== realtimeEventVersion ||
+      writeVersionAtStart !== writeResponseVersion
+    ) {
       continue;
     }
 
@@ -559,6 +610,17 @@ async function restoreStoredRoom(): Promise<void> {
     throw error;
   }
 
+  // A phone that played last week restores the stored room, but an invitation link must win over it. Rooms are never deleted, so only the code in the link can tell that the stored room is the wrong one.
+  const invitationCode = readInvitationCode();
+  if (
+    version === sessionVersion &&
+    invitationCode.length === 5 &&
+    invitationCode !== game.code
+  ) {
+    await resetSession();
+    return;
+  }
+
   const players = await listPlayers(storedRoomId, null);
   if (version !== sessionVersion) {
     return;
@@ -571,12 +633,22 @@ async function restoreStoredRoom(): Promise<void> {
     return;
   }
 
+  sessionIdentity++;
   activeRoomId = game.id;
   room.game = game;
   room.players = players;
   room.playerId = player.id;
   room.status = "ready";
   await startSync();
+}
+
+// The Join screen normalises the same way, so a lower-case link still counts as the same code.
+function readInvitationCode(): string {
+  return window.location.hash
+    .replace(/^#/, "")
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "")
+    .slice(0, 5);
 }
 
 function translateError(
