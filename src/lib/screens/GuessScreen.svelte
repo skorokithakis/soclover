@@ -468,23 +468,26 @@
               (done && showingAnswer) || cardIndex === null || guess === null
                 ? 0
                 : guess.rotations[cardIndex]}
-            <CardSlot
-              {slotIndex}
-              words={card === null ? null : wordsForCard(card)}
-              {turn}
-              shadowRotation={boardRotation}
-              outerEdges={showingAnswer
-                ? OUTER_EDGES_BY_SLOT[slotIndex]
-                : edgesForSlot(slotIndex, turn)}
-              showTick={!showingAnswer && tickSlots.includes(slotIndex)}
-              showCross={!showingAnswer && crossSlots.includes(slotIndex)}
-              holder={cardIndex === null
-                ? undefined
-                : (holderFor(cardIndex) ?? undefined)}
-              dragging={cardIndex !== null && isDragging(cardIndex)}
-              dropTarget={canAct && !done && !fixedSlots.includes(slotIndex)}
-              onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
-            />
+            <!-- The slot list is keyed by slot, so without this key a card that lands in a slot would reuse the WordCard of the card that left it, and that WordCard would animate from the old card's turn to the new card's turn. A new WordCard for each card starts at its own turn without a transition. A tap turn keeps the same card index, so it still animates. -->
+            {#key cardIndex}
+              <CardSlot
+                {slotIndex}
+                words={card === null ? null : wordsForCard(card)}
+                {turn}
+                shadowRotation={boardRotation}
+                outerEdges={showingAnswer
+                  ? OUTER_EDGES_BY_SLOT[slotIndex]
+                  : edgesForSlot(slotIndex, turn)}
+                showTick={!showingAnswer && tickSlots.includes(slotIndex)}
+                showCross={!showingAnswer && crossSlots.includes(slotIndex)}
+                holder={cardIndex === null
+                  ? undefined
+                  : (holderFor(cardIndex) ?? undefined)}
+                dragging={cardIndex !== null && isDragging(cardIndex)}
+                dropTarget={canAct && !done && !fixedSlots.includes(slotIndex)}
+                onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
+              />
+            {/key}
           {/each}
         {/snippet}
 
