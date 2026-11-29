@@ -160,6 +160,8 @@
           {/if}
         </svg>
       </div>
+      <!-- The icon is decorative, so screen readers get the result as text. -->
+      <span class="visually-hidden">{showCross ? "Wrong." : "Correct."}</span>
     {/if}
   </div>
 </svelte:element>
@@ -268,6 +270,18 @@
     font-weight: 700;
     line-height: 1.2;
     white-space: nowrap;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .mark {
