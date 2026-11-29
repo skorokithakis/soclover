@@ -1,6 +1,6 @@
 # So Clover
 
-A web version of the cooperative word game So Clover, for 2 to 6 players. Each player uses their own phone.
+A web version of the cooperative word game So Clover, for 2 to 16 players. Each player uses their own phone.
 
 The frontend is a static Svelte app on GitHub Pages. The backend is a PocketBase instance. The repository holds the collection schema and its access rules, in `pocketbase/collections.json`, and one PocketBase hook, in `pocketbase/pb_hooks/soclover_cleanup.pb.js`, which deletes old rooms.
 

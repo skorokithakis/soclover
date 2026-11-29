@@ -155,7 +155,7 @@
 
   <div class="intro">
     <h1>So Clover</h1>
-    <p>A word game for 2 to 6 players. Each player uses their own phone.</p>
+    <p>A word game for 2 to 16 players. Each player uses their own phone.</p>
   </div>
 
   <form class="form" onsubmit={handleJoin}>

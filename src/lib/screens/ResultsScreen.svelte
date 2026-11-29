@@ -131,7 +131,7 @@
     min-width: 0;
   }
 
-  /* The reference sizes fit 390px. A 320px phone and the full 36 points need smaller values, so both limits scale with the viewport until they reach the reference size. */
+  /* The reference sizes fit 390px. A 320px phone and a two-digit team score need smaller values, so both limits scale with the viewport until they reach the reference size. */
   .team-summary h1 {
     margin: 0;
     font-family: var(--font-display);

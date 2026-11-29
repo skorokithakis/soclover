@@ -37,13 +37,23 @@
   --colour-disabled-ink: #35634d;
   --colour-disabled-border: #3f8060;
 
-  /* Avatar colours come from the reference, plus one extra because a room holds up to six players. */
+  /* Avatar colours come from the reference, plus the extras a room of up to sixteen players needs. */
   --colour-player-coral: #ff7448;
   --colour-player-yellow: #ffd23f;
   --colour-player-blue: #8cc0ff;
   --colour-player-lilac: #cdb0ff;
   --colour-player-green: #86ddaa;
   --colour-player-pink: #ffb3c7;
+  --colour-player-orange: #ffa94d;
+  --colour-player-teal: #5ccfc2;
+  --colour-player-magenta: #f28ad6;
+  --colour-player-lime: #cbe86b;
+  --colour-player-sand: #e3c99a;
+  --colour-player-periwinkle: #9fa8ff;
+  --colour-player-grey: #c3c8cf;
+  --colour-player-terracotta: #d98e6c;
+  --colour-player-sky: #6cd3f7;
+  --colour-player-red: #ff6f6f;
 
   --font-display:
     "Bricolage Grotesque", "Commissioner", "Arial Black", system-ui, sans-serif;

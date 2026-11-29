@@ -62,12 +62,15 @@ interface PlayerWrite {
   expectedGuessState: GuessState | "" | null;
 }
 
+// The board game says 3 to 6 players, but nothing in this app needs that cap, and the owner saw no reason to turn a bigger group away. 16 is where the results screen still fits a two-digit team score (16 × 6 = 96), and playerColours has exactly 16 entries, so a higher limit needs layout work and more colours.
+export const PLAYER_LIMIT = 16;
+
 type RoomFailure =
   "unknown-code" | "room-full" | "game-started" | "rate-limited" | "name-taken";
 
 const FAILURE_MESSAGES: Record<RoomFailure, string> = {
   "unknown-code": "No room has that code.",
-  "room-full": "This room already has six players.",
+  "room-full": `This room already has ${PLAYER_LIMIT} players.`,
   "game-started":
     "This game has already started. Join with the name you used before.",
   "rate-limited": "Too many attempts. Wait a minute and try again.",
@@ -86,7 +89,6 @@ export class RoomError extends Error {
 
 type RoomStatus = "idle" | "restoring" | "ready";
 
-export const PLAYER_LIMIT = 6;
 const NAME_STORAGE_KEY = "soclover.name";
 const ROOM_STORAGE_KEY = "soclover.roomId";
 const PLAYER_STORAGE_KEY = "soclover.playerId";
