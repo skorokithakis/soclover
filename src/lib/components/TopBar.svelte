@@ -1,5 +1,6 @@
 <script lang="ts">
   import { leaveRoom, room } from "../room.svelte";
+  import { transmit } from "../sound";
   import CloverMark from "./CloverMark.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
@@ -25,6 +26,8 @@
   });
 
   async function copyLink(): Promise<void> {
+    // Start the sound before the clipboard await. A refused clipboard permission must not silence the code, and the audio must not hold up the feedback for the copy.
+    void transmit(roomCode);
     // Wait for the write, so a refused clipboard permission does not show Copied for a link that was never copied.
     await navigator.clipboard.writeText(
       `${window.location.origin}/#${roomCode}`,
@@ -59,7 +62,7 @@
     <button
       class="room-badge"
       type="button"
-      aria-label="Copy room link"
+      aria-label="Copy room link and play room code"
       onclick={copyLink}
     >
       Room

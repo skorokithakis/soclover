@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import Button from "../components/Button.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import WordCard from "../components/WordCard.svelte";
@@ -15,6 +16,7 @@
   } from "../install.svelte";
   import { parseRoomCode } from "../roomCode";
   import type { Language } from "../rules";
+  import { listen } from "../sound";
 
   const languages: { value: Language; label: string }[] = [
     { value: "en", label: "EN" },
@@ -26,9 +28,45 @@
   let language = $state<Language>("en");
   let errorMessage = $state("");
   let busy = $state(false);
+  let listening = $state(false);
+  let stopListening: (() => void) | null = null;
 
   const canJoin = $derived(code.length === 5 && name.trim() !== "");
   const canCreate = $derived(name.trim() !== "");
+
+  // Leaving the screen while the microphone is open would otherwise keep the stream alive and leave the phone listening.
+  onDestroy(() => {
+    stopListening?.();
+    stopListening = null;
+  });
+
+  function toggleListening(): void {
+    if (listening) {
+      stopListening?.();
+      stopListening = null;
+      listening = false;
+      return;
+    }
+
+    errorMessage = "";
+    stopListening = listen(
+      (received) => {
+        code = received;
+        listening = false;
+        stopListening = null;
+      },
+      () => {
+        listening = false;
+        stopListening = null;
+        errorMessage = "Microphone access was refused. Type the code instead.";
+      },
+      () => {
+        listening = false;
+        stopListening = null;
+      },
+    );
+    listening = true;
+  }
 
   async function handleJoin(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -123,17 +161,26 @@
   <form class="form" onsubmit={handleJoin}>
     <div class="field">
       <label for="room-code">Room code</label>
-      <input
-        id="room-code"
-        class="input code"
-        type="text"
-        value={code}
-        maxlength={5}
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        oninput={handleCodeInput}
-      />
+      <div class="code-row">
+        <input
+          id="room-code"
+          class="input code"
+          type="text"
+          value={code}
+          maxlength={5}
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          oninput={handleCodeInput}
+        />
+        <Button
+          variant={listening ? "primary" : "secondary"}
+          size="compact"
+          onclick={toggleListening}
+        >
+          {listening ? "Stop listening" : "Listen"}
+        </Button>
+      </div>
     </div>
 
     <div class="field">
@@ -295,6 +342,21 @@
     font-family: var(--font-display);
     font-size: 24px;
     font-weight: 800;
+  }
+
+  .code-row {
+    display: flex;
+    gap: var(--spacing-10);
+  }
+
+  .code-row .input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+
+  .code-row :global(.button) {
+    height: 58px;
   }
 
   .code {

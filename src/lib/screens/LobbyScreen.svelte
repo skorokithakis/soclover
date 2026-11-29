@@ -6,6 +6,7 @@
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { transmit } from "../sound";
   import {
     PLAYER_LIMIT,
     removePlayer,
@@ -50,6 +51,14 @@
     }
   }
 
+  function handleTransmit(): void {
+    const code = room.game?.code;
+    if (code === undefined) {
+      return;
+    }
+    void transmit(code);
+  }
+
   async function handleRemove(): Promise<void> {
     const player = removingPlayer;
     if (player === null) {
@@ -73,6 +82,9 @@
     <div class="code-label">Room code</div>
     <div class="code-value">{room.game?.code ?? ""}</div>
     <div class="code-hint">Tell this code to the other players</div>
+    <Button variant="secondary" size="compact" onclick={handleTransmit}>
+      Transmit
+    </Button>
   </div>
 
   <div class="full-width">
