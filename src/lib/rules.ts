@@ -8,6 +8,7 @@ export const WORDS_PER_CARD = 4;
 export const CARD_COUNT = 5;
 export const SLOT_COUNT = 4;
 export const FIRST_CHECK_SCORE = 6;
+export const MAX_CLUE_LENGTH = 20;
 
 // A card stores its words in clockwise order starting at the top. Rotating the array by one position is therefore the same as a clockwise quarter turn, which is why a turn from the top edge goes to the right edge.
 export const EDGE_TOP = 0;
@@ -140,6 +141,15 @@ export function leafWords(cards: Cards): Leaves {
     [bottomLeft[EDGE_BOTTOM], bottomRight[EDGE_BOTTOM]],
     [topLeft[EDGE_LEFT], bottomLeft[EDGE_LEFT]],
   ];
+}
+
+// A phone keyboard can leave a trailing space, and a space alone is not a clue. Trimming on save means a reload and the lock check agree about which leaves are filled.
+export function trimClues(clues: Clues): Clues {
+  return [clues[0].trim(), clues[1].trim(), clues[2].trim(), clues[3].trim()];
+}
+
+export function countFilledClues(clues: Clues): number {
+  return trimClues(clues).filter((clue) => clue !== "").length;
 }
 
 function createCards(words: readonly string[]): Cards {

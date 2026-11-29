@@ -7,7 +7,8 @@
     rightLeaf?: Snippet;
     bottomLeaf?: Snippet;
     leftLeaf?: Snippet;
-    rotation?: 0 | 90 | 180 | 270;
+    /** Degrees of rotation for the whole board, accumulated so a turn always continues in the same direction. */
+    rotation?: number;
   }
 
   let {

@@ -2,6 +2,7 @@
   import JoinScreen from "./lib/screens/JoinScreen.svelte";
   import LoadingScreen from "./lib/screens/LoadingScreen.svelte";
   import LobbyScreen from "./lib/screens/LobbyScreen.svelte";
+  import ClueScreen from "./lib/screens/ClueScreen.svelte";
   import PhasePlaceholder from "./lib/screens/PhasePlaceholder.svelte";
   import { room } from "./lib/room.svelte";
 </script>
@@ -13,7 +14,7 @@
 {:else if room.game.phase === "lobby"}
   <LobbyScreen />
 {:else if room.game.phase === "clues"}
-  <PhasePlaceholder phase="clues" roomCode={room.game.code} />
+  <ClueScreen />
 {:else if room.game.phase === "guess"}
   <PhasePlaceholder phase="guess" roomCode={room.game.code} />
 {:else if room.game.phase === "results"}
