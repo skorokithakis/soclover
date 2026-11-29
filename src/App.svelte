@@ -15,12 +15,12 @@
   <JoinScreen />
 {:else if room.game.phase === "lobby"}
   <LobbyScreen />
+{:else if room.game.phase === "results"}
+  <ResultsScreen />
 {:else if room.localPlayer !== null && room.localPlayer.cards === null}
   <WaitingScreen />
 {:else if room.game.phase === "clues"}
   <ClueScreen />
 {:else if room.game.phase === "guess"}
   <GuessScreen />
-{:else if room.game.phase === "results"}
-  <ResultsScreen />
 {/if}

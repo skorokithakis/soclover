@@ -8,6 +8,7 @@
     joinRoom,
     RoomError,
   } from "../room.svelte";
+  import { parseRoomCode } from "../roomCode";
   import type { Language } from "../rules";
 
   const languages: { value: Language; label: string }[] = [
@@ -73,7 +74,7 @@
   }
 
   function readCodeFromUrl(): string {
-    return normalizeCode(window.location.hash.replace(/^#/, ""));
+    return parseRoomCode(window.location.hash) ?? "";
   }
 
   function handleCodeInput(event: Event): void {

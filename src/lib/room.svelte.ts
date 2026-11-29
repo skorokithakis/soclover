@@ -6,6 +6,7 @@ import PocketBase, {
 } from "pocketbase";
 import { pocketBaseUrl } from "./config";
 import { PlayerWriteQueue } from "./playerWrites";
+import { parseRoomCode } from "./roomCode";
 import type { Cards, Clues, Guess, Language } from "./rules";
 
 export type GamePhase = "lobby" | "clues" | "guess" | "results";
@@ -509,21 +510,24 @@ async function reloadRoom(): Promise<void> {
   while (true) {
     const eventVersionAtStart = realtimeEventVersion;
     const writeVersionAtStart = writeResponseVersion;
-    const [game, players] = await Promise.all([
-      pb
-        .collection<GameRecord>("soclover_games")
-        .getOne(gameId, { requestKey: null }),
-      listPlayers(gameId, null),
-    ]);
+    // The game and the players are separate records with no shared snapshot. Reading the game before and after the players rejects a player list taken before a deal or a phase change, which would otherwise mix two moments of the room. The second read is the one that is applied. A stream of changes can keep this loop going, but events keep the screen live in the meantime.
+    const gameBefore = await pb
+      .collection<GameRecord>("soclover_games")
+      .getOne(gameId, { requestKey: null });
+    const players = await listPlayers(gameId, null);
+    const gameAfter = await pb
+      .collection<GameRecord>("soclover_games")
+      .getOne(gameId, { requestKey: null });
 
     if (version !== sessionVersion) {
       return;
     }
 
-    // Events or local write responses applied while the requests were in flight are newer than this snapshot, so reading again is the only safe way to apply a full state. Changes keep arriving between reads, which is what keeps the screen live even if a steady stream delays the snapshot.
+    // Events or local write responses applied while the reads were in flight are newer than this snapshot, so reading again is the only safe way to apply a full state.
     if (
       eventVersionAtStart !== realtimeEventVersion ||
-      writeVersionAtStart !== writeResponseVersion
+      writeVersionAtStart !== writeResponseVersion ||
+      gameBefore.updated !== gameAfter.updated
     ) {
       continue;
     }
@@ -536,7 +540,7 @@ async function reloadRoom(): Promise<void> {
       return;
     }
 
-    room.game = game;
+    room.game = gameAfter;
     room.players = mergeServerPlayers(players);
     return;
   }
@@ -611,10 +615,10 @@ async function restoreStoredRoom(): Promise<void> {
   }
 
   // A phone that played last week restores the stored room, but an invitation link must win over it. Rooms are never deleted, so only the code in the link can tell that the stored room is the wrong one.
-  const invitationCode = readInvitationCode();
+  const invitationCode = parseRoomCode(window.location.hash);
   if (
     version === sessionVersion &&
-    invitationCode.length === 5 &&
+    invitationCode !== null &&
     invitationCode !== game.code
   ) {
     await resetSession();
@@ -640,15 +644,6 @@ async function restoreStoredRoom(): Promise<void> {
   room.playerId = player.id;
   room.status = "ready";
   await startSync();
-}
-
-// The Join screen normalises the same way, so a lower-case link still counts as the same code.
-function readInvitationCode(): string {
-  return window.location.hash
-    .replace(/^#/, "")
-    .toUpperCase()
-    .replace(/[^A-Z]/g, "")
-    .slice(0, 5);
 }
 
 function translateError(
