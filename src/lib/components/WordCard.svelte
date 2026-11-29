@@ -82,8 +82,8 @@
     return length > 9 ? 9 / length : 1;
   }
 
-  // A box-shadow offset rotates with its element. Multiplying the 3px offset by the inverse of the screen rotation keeps the shadow pointing down and right after the board or the card turns.
-  const shadowRadians = $derived((shadowRotation * Math.PI) / 180);
+  // The shadow sits on the tilted face, so it follows the face's outline. A shadow on the untilted outer element stayed square and showed as a detached dark edge behind a tilted card. A box-shadow offset rotates with its element, so multiplying the 3px offset by the inverse of the screen rotation plus the tilt keeps the shadow pointing down and right after the board turns or the card tilts.
+  const shadowRadians = $derived(((shadowRotation + tilt) * Math.PI) / 180);
   const shadowOffsetX = $derived(
     Math.cos(shadowRadians) + Math.sin(shadowRadians),
   );
@@ -187,11 +187,6 @@
     border-radius: calc(var(--word-card-font-size, 12px) * 14 / 12);
     overflow: visible;
     background: transparent;
-    box-shadow: calc(
-        var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-x, 1)
-      )
-      calc(var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-y, 1))
-      0 var(--colour-ink);
     color: inherit;
     font: inherit;
   }
@@ -216,6 +211,11 @@
     background: var(--colour-surface);
     border: 2px solid var(--colour-ink);
     border-radius: inherit;
+    box-shadow: calc(
+        var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-x, 1)
+      )
+      calc(var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-y, 1))
+      0 var(--colour-ink);
     transition: transform 250ms ease;
   }
 
