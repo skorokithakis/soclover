@@ -224,19 +224,38 @@ export async function removePlayer(playerId: string): Promise<void> {
     .delete(playerId, { headers: { "X-Room-Id": game.id } });
 }
 
-export async function updateGame(change: GameUpdate): Promise<GameRecord> {
+// The expected phase and index are the ones the caller based its decision on, not whatever the reactive room holds when the request leaves. The update rule accepts the write only while the stored game still shows them, so a request that arrives after the room moved on changes nothing.
+export async function updateGame(
+  change: GameUpdate,
+  expected: Pick<GameRecord, "phase" | "current_index">,
+): Promise<void> {
   const game = requireGame();
   const identity = sessionIdentity;
-  // The game changes on its own only as full target states, so overlapping writes agree. PocketBase would otherwise cancel an earlier write that is still in flight, which turns a harmless race into a failed action.
-  const updated = await pb
-    .collection<GameRecord>("soclover_games")
-    .update(game.id, change, { requestKey: null });
+  let updated: GameRecord;
+  try {
+    // Overlapping writes are settled by the update rule, not by the SDK. PocketBase would otherwise cancel an earlier write that is still in flight, which turns a harmless race into a failed action.
+    updated = await pb
+      .collection<GameRecord>("soclover_games")
+      .update(game.id, change, {
+        headers: {
+          "X-Expected-Phase": expected.phase,
+          "X-Expected-Index": String(expected.current_index),
+        },
+        requestKey: null,
+      });
+  } catch (error) {
+    // A 404 here is a rejected compare-and-set, not a missing record: rooms are never deleted. The reload applies the stored game safely, because its version counters stop an older read from rolling the room back over a newer realtime event or write.
+    if (!(error instanceof ClientResponseError) || error.status !== 404) {
+      throw error;
+    }
+    await reloadRoom();
+    return;
+  }
   // A leave can finish while this write is on the wire, and the response must not put a room back on the Join screen.
   if (identity === sessionIdentity) {
     room.game = updated;
     writeResponseVersion++;
   }
-  return updated;
 }
 
 // The preview is applied before the request, so a tap or a drop never waits for the network. The queue below then keeps this client's writes in order while the preview stays ahead.

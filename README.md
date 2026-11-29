@@ -44,6 +44,8 @@ The collections are named `soclover_games` and `soclover_players`. The schema do
 
 **Warning: the default setting of the import screen deletes the collections of other apps.** In PocketBase v0.40 the switch "Merge with the existing collections" is off by default. With the switch off, PocketBase deletes every collection that is not in the file, with all its records.
 
+Deploy the frontend before you import this schema. An older page sends no expected phase and index, so the update rule rejects every phase change until that page reloads.
+
 1. Make a backup first, in Settings > Backups.
 2. Go to Settings > Import collections and load `pocketbase/collections.json`.
 3. Turn on "Merge with the existing collections". The switch shows only after you load the file.

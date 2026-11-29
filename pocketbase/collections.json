@@ -7,7 +7,7 @@
     "listRule": "@request.context != \"realtime\" && code = @request.headers.x_room_code",
     "viewRule": "",
     "createRule": "@request.body.code:isset = false",
-    "updateRule": "@request.body.code:isset = false",
+    "updateRule": "@request.body.code:isset = false && phase = @request.headers.x_expected_phase && current_index = @request.headers.x_expected_index",
     "deleteRule": null,
     "fields": [
       {

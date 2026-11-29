@@ -97,7 +97,7 @@ describe("startGame", () => {
     await startGame();
 
     expect(mocks.updatePlayer).toHaveBeenCalledTimes(3);
-    expect(mocks.updateGame).toHaveBeenCalledWith({ phase: "clues" });
+    expect(mocks.updateGame).toHaveBeenCalledWith({ phase: "clues" }, game);
 
     const phaseCallOrder = mocks.updateGame.mock.invocationCallOrder[0];
     for (const playerCallOrder of mocks.updatePlayer.mock.invocationCallOrder) {
@@ -119,6 +119,24 @@ describe("startGame", () => {
 
     await expect(startGame()).rejects.toThrow("The network is down.");
     expect(mocks.updateGame).not.toHaveBeenCalled();
+  });
+
+  it("sends the phase and index it saw at the start when the room moves on during the deals", async () => {
+    let resolveDeal!: () => void;
+    mocks.updatePlayer.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDeal = resolve;
+        }),
+    );
+
+    const started = startGame();
+    // Another client moves the room on while the first deal write is still on the wire.
+    mocks.room.game = { ...game, phase: "guess", current_index: 3 };
+    resolveDeal();
+    await started;
+
+    expect(mocks.updateGame).toHaveBeenCalledWith({ phase: "clues" }, game);
   });
 
   it("does nothing when the game has already left the lobby", async () => {
@@ -147,30 +165,38 @@ describe("advanceToGuessWhenAllLocked", () => {
   it("moves to the guess phase once every clue is locked and no write is queued", async () => {
     const locked = createPlayer("aaaaaaaaaaaaaaa", true);
     locked.clues_locked = true;
-    mocks.room.game = { ...game, phase: "clues" };
+    const cluesGame = { ...game, phase: "clues" as const };
+    mocks.room.game = cluesGame;
     mocks.room.players = [locked];
 
     await advanceToGuessWhenAllLocked();
 
-    expect(mocks.updateGame).toHaveBeenCalledWith({
-      phase: "guess",
-      current_index: 0,
-    });
+    expect(mocks.updateGame).toHaveBeenCalledWith(
+      {
+        phase: "guess",
+        current_index: 0,
+      },
+      cluesGame,
+    );
   });
 
   it("does not wait for a player who joined after the deal", async () => {
     const locked = createPlayer("aaaaaaaaaaaaaaa", true);
     locked.clues_locked = true;
     const late = createPlayer("zzzzzzzzzzzzzzz");
-    mocks.room.game = { ...game, phase: "clues" };
+    const cluesGame = { ...game, phase: "clues" as const };
+    mocks.room.game = cluesGame;
     mocks.room.players = [late, locked];
 
     await advanceToGuessWhenAllLocked();
 
-    expect(mocks.updateGame).toHaveBeenCalledWith({
-      phase: "guess",
-      current_index: 0,
-    });
+    expect(mocks.updateGame).toHaveBeenCalledWith(
+      {
+        phase: "guess",
+        current_index: 0,
+      },
+      cluesGame,
+    );
   });
 });
 
@@ -229,9 +255,11 @@ describe("continueWithoutPlayer", () => {
   });
 });
 
-function placeInGuessPhase(players: PlayerRecord[]): void {
-  mocks.room.game = { ...game, phase: "guess", current_index: 0 };
+function placeInGuessPhase(players: PlayerRecord[]): GameRecord {
+  const guessGame = { ...game, phase: "guess" as const, current_index: 0 };
+  mocks.room.game = guessGame;
   mocks.room.players = players;
+  return guessGame;
 }
 
 describe("checkGuess", () => {
@@ -297,34 +325,48 @@ describe("nextClover", () => {
   it("moves to the next index when another clover follows", async () => {
     const first = createPlayer("aaaaaaaaaaaaaaa", true);
     first.guess_state = "done";
-    placeInGuessPhase([first, createPlayer("bbbbbbbbbbbbbbb", true)]);
+    const guessGame = placeInGuessPhase([
+      first,
+      createPlayer("bbbbbbbbbbbbbbb", true),
+    ]);
 
     await nextClover();
 
-    expect(mocks.updateGame).toHaveBeenCalledWith({
-      phase: "guess",
-      current_index: 1,
-    });
+    expect(mocks.updateGame).toHaveBeenCalledWith(
+      {
+        phase: "guess",
+        current_index: 1,
+      },
+      guessGame,
+    );
   });
 
   it("skips a player without cards in the guess order", async () => {
     const late = createPlayer("zzzzzzzzzzzzzzz");
     const first = createPlayer("aaaaaaaaaaaaaaa", true);
     first.guess_state = "done";
-    placeInGuessPhase([late, first, createPlayer("bbbbbbbbbbbbbbb", true)]);
+    const guessGame = placeInGuessPhase([
+      late,
+      first,
+      createPlayer("bbbbbbbbbbbbbbb", true),
+    ]);
 
     await nextClover();
 
-    expect(mocks.updateGame).toHaveBeenCalledWith({
-      phase: "guess",
-      current_index: 1,
-    });
+    expect(mocks.updateGame).toHaveBeenCalledWith(
+      {
+        phase: "guess",
+        current_index: 1,
+      },
+      guessGame,
+    );
   });
 
   it("moves to the results after the last clover", async () => {
     const last = createPlayer("aaaaaaaaaaaaaaa", true);
     last.guess_state = "done";
-    mocks.room.game = { ...game, phase: "guess", current_index: 2 };
+    const lastGame = { ...game, phase: "guess" as const, current_index: 2 };
+    mocks.room.game = lastGame;
     mocks.room.players = [
       createPlayer("aaaaaaaaaaaaaaa", true),
       createPlayer("bbbbbbbbbbbbbbb", true),
@@ -333,6 +375,9 @@ describe("nextClover", () => {
 
     await nextClover();
 
-    expect(mocks.updateGame).toHaveBeenCalledWith({ phase: "results" });
+    expect(mocks.updateGame).toHaveBeenCalledWith(
+      { phase: "results" },
+      lastGame,
+    );
   });
 });

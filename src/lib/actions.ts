@@ -69,16 +69,16 @@ export async function startGame(): Promise<void> {
     return;
   }
 
-  await updateGame({ phase: "clues" });
+  await updateGame({ phase: "clues" }, game);
 }
 
-// Any player may call this, and every client writes the same absolute phase, so simultaneous presses agree instead of cancelling each other.
+// Any player may call this. When two players press at the same moment, the first write wins and the update rule turns the second into a no-op, because the room has already left the results.
 export async function playAgain(): Promise<void> {
   const game = room.game;
   if (game === null) {
     throw new Error("There is no room.");
   }
-  await updateGame({ phase: "lobby" });
+  await updateGame({ phase: "lobby" }, game);
 }
 
 export async function saveClues(clues: Clues): Promise<void> {
@@ -126,7 +126,7 @@ export async function continueWithoutPlayer(playerId: string): Promise<void> {
   });
 }
 
-// A screen can see the finished table several times in a row while records arrive. One advance per client is enough, and it keeps the same full target state so another client's simultaneous write stays harmless.
+// A screen can see the finished table several times in a row while records arrive. One advance per client is enough. When another client advances first, the update rule rejects this write and updateGame applies the stored game instead.
 let advanceRequestInFlight = false;
 
 export async function advanceToGuessWhenAllLocked(): Promise<void> {
@@ -146,7 +146,7 @@ export async function advanceToGuessWhenAllLocked(): Promise<void> {
 
   advanceRequestInFlight = true;
   try {
-    await updateGame({ phase: "guess", current_index: 0 });
+    await updateGame({ phase: "guess", current_index: 0 }, game);
   } finally {
     advanceRequestInFlight = false;
   }
@@ -218,7 +218,7 @@ export async function checkGuess(): Promise<void> {
   });
 }
 
-// Both clients read the same current index and write the same absolute target, so a race between two presses cannot skip a clover. The check on the current clover's state also makes the second press a no-op once the first one has moved on.
+// Each press names the clover it moves on from, so two presses cannot skip a clover and a late press cannot move the room back: the update rule rejects any write whose expected phase and index the room has already left.
 export async function nextClover(): Promise<void> {
   const game = room.game;
   if (game === null || game.phase !== "guess") {
@@ -236,10 +236,10 @@ export async function nextClover(): Promise<void> {
 
   const nextIndex = game.current_index + 1;
   if (nextIndex >= players.length) {
-    await updateGame({ phase: "results" });
+    await updateGame({ phase: "results" }, game);
     return;
   }
-  await updateGame({ phase: "guess", current_index: nextIndex });
+  await updateGame({ phase: "guess", current_index: nextIndex }, game);
 }
 
 function requireActiveClover(): { player: PlayerRecord; guess: Guess } {
