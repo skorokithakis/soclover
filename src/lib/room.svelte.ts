@@ -251,7 +251,7 @@ export async function updateGame(
         requestKey: null,
       });
   } catch (error) {
-    // A 404 here is a rejected compare-and-set, not a missing record: rooms are never deleted. The reload applies the stored game safely, because its version counters stop an older read from rolling the room back over a newer realtime event or write.
+    // A 404 here is usually a rejected compare-and-set, but the cleanup job can also remove the game between the caller's read and this write. The reload settles both cases: it applies the stored game, or ends the session when the game is gone, and its version counters stop an older read from rolling the room back over a newer realtime event or write.
     if (!(error instanceof ClientResponseError) || error.status !== 404) {
       throw error;
     }
@@ -371,7 +371,7 @@ async function writePlayerRecord(
     .update(playerId, queued.change, { headers, requestKey: null });
 }
 
-// A 404 from a player update is a rule refusal rather than a missing row: a delete already ends this session, so no other path can remove the record underneath a queued write.
+// A 404 from a player update is usually a rule refusal rather than a missing row: a delete ends the session, so no other path removes the record underneath a queued write. The cleanup job can delete the whole room mid-write, but then its cascade delete event or the next reload ends the session, so this 404 needs no special case here.
 function isRejectedWrite(error: unknown): boolean {
   return error instanceof ClientResponseError && error.status === 404;
 }
@@ -580,6 +580,20 @@ async function stopSync(): Promise<void> {
   }
 }
 
+// A 404 means the cleanup job removed the game, and that is a normal end of the room rather than a failure, so the read reports the absence instead of throwing.
+async function getGameOrNull(gameId: string): Promise<GameRecord | null> {
+  try {
+    return await pb
+      .collection<GameRecord>("soclover_games")
+      .getOne(gameId, { requestKey: null });
+  } catch (error) {
+    if (error instanceof ClientResponseError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function reloadRoom(): Promise<void> {
   const gameId = activeRoomId;
   if (gameId === null) {
@@ -592,15 +606,17 @@ async function reloadRoom(): Promise<void> {
     const eventVersionAtStart = realtimeEventVersion;
     const writeVersionAtStart = writeResponseVersion;
     // The game and the players are separate records with no shared snapshot. Reading the game before and after the players rejects a player list taken before a deal or a phase change, which would otherwise mix two moments of the room. The phase and the index are compared as well as the timestamp, because the timestamp has millisecond precision and two writes can share one value. The second read is the one that is applied. A stream of changes can keep this loop going, but events keep the screen live in the meantime.
-    const gameBefore = await pb
-      .collection<GameRecord>("soclover_games")
-      .getOne(gameId, { requestKey: null });
-    const players = await listPlayers(gameId, null);
-    const gameAfter = await pb
-      .collection<GameRecord>("soclover_games")
-      .getOne(gameId, { requestKey: null });
+    const gameBefore = await getGameOrNull(gameId);
+    const players = gameBefore === null ? [] : await listPlayers(gameId, null);
+    const gameAfter = gameBefore === null ? null : await getGameOrNull(gameId);
 
     if (version !== sessionVersion) {
+      return;
+    }
+
+    // The cleanup job deletes a room that sat unchanged for two days, and the cascade removes its players. A phone that reconnects or wakes from sleep after that delete must return to the Join screen instead of staying on a room that no longer exists.
+    if (gameBefore === null || gameAfter === null) {
+      await resetSession();
       return;
     }
 
@@ -697,7 +713,7 @@ async function restoreStoredRoom(): Promise<void> {
     throw error;
   }
 
-  // A phone that played last week restores the stored room, but an invitation link must win over it. Rooms are never deleted, so only the code in the link can tell that the stored room is the wrong one.
+  // A phone that played last week restores the stored room, but an invitation link must win over it. A room that the cleanup job deleted was already cleared by the read above, so only the code in the link can tell that the stored room is the wrong one.
   const invitationCode = parseRoomCode(window.location.hash);
   if (
     version === sessionVersion &&

@@ -2,7 +2,7 @@
 
 A web version of the cooperative word game So Clover, for 2 to 6 players. Each player uses their own phone.
 
-The frontend is a static Svelte app on GitHub Pages. The backend is a PocketBase instance. No code of this project runs on the server: the repository holds only the collection schema and its access rules, in `pocketbase/collections.json`.
+The frontend is a static Svelte app on GitHub Pages. The backend is a PocketBase instance. The repository holds the collection schema and its access rules, in `pocketbase/collections.json`, and one PocketBase hook, in `pocketbase/pb_hooks/soclover_cleanup.pb.js`, which deletes old rooms.
 
 ## How access works
 
@@ -25,6 +25,8 @@ You need Node 24, pnpm 11 and the PocketBase v0.40 binary.
    ./pocketbase superuser upsert you@example.com a-long-password
    ./pocketbase serve --http 127.0.0.1:8091
    ```
+
+   PocketBase loads hooks from `pb_hooks` next to its data directory, so this command also loads the cleanup hook.
 
 3. Open `http://127.0.0.1:8091/_/`, go to Settings > Import collections and load `pocketbase/collections.json`. Turn on "Merge with the existing collections" before you confirm, as on the shared instance.
 4. Start the app:
@@ -54,6 +56,12 @@ Deploy the frontend before you import this schema. An older page sends no expect
 
 The file gives each collection and field a fixed id. A later import updates the same collections and does not create duplicates. Import the file again, with the same steps, after each schema change.
 
+### Deploy the cleanup hook
+
+Copy `pocketbase/pb_hooks/soclover_cleanup.pb.js` into the `pb_hooks` directory of the instance. With the default `--hooksWatch` setting, PocketBase watches that directory and restarts itself when the file changes, so the hook loads without a manual restart. The restart briefly interrupts every app on the instance. If the `pb_hooks` directory did not exist when PocketBase started, or hook watching is off, restart PocketBase by hand.
+
+The hook registers the cron job `soclover_cleanup`, which runs every hour. The file name and the job id keep the `soclover_` prefix because the instance is shared.
+
 ### Turn on the rate limiter
 
 In Settings > Application, enable rate limiting and add one rule:
@@ -76,7 +84,7 @@ Without this setting, every visitor has the address of the proxy. The limiter th
 
 - PocketBase allows requests from all origins by default. If you start it with the `--origins` flag, add `https://soclover.stavros.io`.
 - The reverse proxy must not buffer Server-Sent Events. Live updates use one long-lived response from `/api/realtime`.
-- Rooms are never deleted. Delete old records in the dashboard when you want to.
+- Rooms are deleted automatically. Every hour, the `soclover_cleanup` hook deletes each game whose `updated` time is more than two days old. That time changes only when the game record changes (start, next clover, results, play again), not when players move cards or write clues. The cascade delete removes the players of the room, and their phones return to the Join screen.
 
 ## Deployment
 
