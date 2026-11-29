@@ -114,11 +114,15 @@
     return `${resultPoints} of 4 cards ${verb} correct. The team scores ${points} for this clover.`;
   });
 
-  const secondTryMessage = $derived(
-    correctCount === 1
-      ? "1 card is correct and stays. You get 1 point for each correct card."
-      : `${correctCount} cards are correct and stay. You get 1 point for each correct card.`,
-  );
+  const secondTryMessage = $derived.by(() => {
+    if (correctCount === 0) {
+      return "No card is correct. Try again. You get 1 point for each correct card.";
+    }
+    if (correctCount === 1) {
+      return "1 card is correct and stays. You get 1 point for each correct card.";
+    }
+    return `${correctCount} cards are correct and stay. You get 1 point for each correct card.`;
+  });
 
   const poolLabel = $derived.by(() => {
     if (secondTry) {
@@ -365,7 +369,9 @@
   {:else if authorIsLocal}
     <Banner>Stay silent. Your team now guesses your clover.</Banner>
   {:else if secondTry}
-    <Banner tone="success">{secondTryMessage}</Banner>
+    <Banner tone={correctCount === 0 ? "plain" : "success"}>
+      {secondTryMessage}
+    </Banner>
   {/if}
 
   <div class="board-row">

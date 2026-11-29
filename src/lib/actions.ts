@@ -58,6 +58,15 @@ export async function startGame(): Promise<void> {
   await updateGame({ phase: "clues" });
 }
 
+// Any player may call this, and every client writes the same absolute phase, so simultaneous presses agree instead of cancelling each other.
+export async function playAgain(): Promise<void> {
+  const game = room.game;
+  if (game === null) {
+    throw new Error("There is no room.");
+  }
+  await updateGame({ phase: "lobby" });
+}
+
 export async function saveClues(clues: Clues): Promise<void> {
   const player = requireLocalPlayer();
   await updatePlayer(player.id, { clues: trimClues(clues) });
