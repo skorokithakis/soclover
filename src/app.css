@@ -1,8 +1,101 @@
+@import "@fontsource/bricolage-grotesque/latin-800.css";
+@import "@fontsource/bricolage-grotesque/latin-ext-800.css";
+@import "@fontsource/instrument-sans/latin-400.css";
+@import "@fontsource/instrument-sans/latin-ext-400.css";
+@import "@fontsource/instrument-sans/latin-500.css";
+@import "@fontsource/instrument-sans/latin-ext-500.css";
+@import "@fontsource/instrument-sans/latin-600.css";
+@import "@fontsource/instrument-sans/latin-ext-600.css";
+@import "@fontsource/instrument-sans/latin-700.css";
+@import "@fontsource/instrument-sans/latin-ext-700.css";
+@import "@fontsource/gochi-hand/latin-400.css";
+@import "@fontsource/commissioner/greek-800.css";
+@import "@fontsource/inter/greek-400.css";
+@import "@fontsource/inter/greek-500.css";
+@import "@fontsource/inter/greek-600.css";
+@import "@fontsource/inter/greek-700.css";
+@import "@fontsource/playpen-sans/greek-400.css";
+
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  color-scheme: light;
+
+  --colour-page: #d3efd9;
+  --colour-board: #9fdbae;
+  --colour-ink: #0e3b27;
+  --colour-ink-secondary: #2c5a45;
+  --colour-ink-muted: #3f7058;
+  --colour-surface: #fffdf7;
+  --colour-yellow: #ffd23f;
+  --colour-logo: #17a455;
+  --colour-clover: #7ccb92;
+  --colour-lilac: #cdb0ff;
+  --colour-primary: #ff7448;
+  --colour-success: #2f5ddb;
+  --colour-white: #ffffff;
+  --colour-disabled-surface: #b9dfc2;
+  --colour-disabled-ink: #35634d;
+  --colour-disabled-border: #3f8060;
+
+  /* Avatar colours come from the reference, plus one extra because a room holds up to six players. */
+  --colour-player-coral: #ff7448;
+  --colour-player-yellow: #ffd23f;
+  --colour-player-blue: #8cc0ff;
+  --colour-player-lilac: #cdb0ff;
+  --colour-player-green: #86ddaa;
+  --colour-player-pink: #ffb3c7;
+
+  --font-display:
+    "Bricolage Grotesque", "Commissioner", "Arial Black", system-ui, sans-serif;
+  --font-body: "Instrument Sans", "Inter", system-ui, sans-serif;
+  --font-hand: "Gochi Hand", "Playpen Sans", "Comic Sans MS", cursive;
+
+  --radius-leaf: 12px;
+  --radius-card: 14px;
+  --radius-button: 16px;
+  --radius-board: 26px;
+  --radius-phone: 28px;
+  --radius-pill: 999px;
+
+  --shadow-card: 3px 3px 0 var(--colour-ink);
+  --shadow-button: 3px 3px 0 var(--colour-ink);
+  --shadow-button-primary: 4px 4px 0 var(--colour-ink);
+  --shadow-phone: 6px 6px 0 var(--colour-ink);
+
+  --spacing-5: 5px;
+  --spacing-6: 6px;
+  --spacing-7: 7px;
+  --spacing-8: 8px;
+  --spacing-10: 10px;
+  --spacing-12: 12px;
+  --spacing-14: 14px;
+  --spacing-20: 20px;
+  --spacing-24: 24px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
 }
 
 body {
-  margin: 0;
+  min-height: 100dvh;
+  background: var(--colour-page);
+  color: var(--colour-ink);
+  font-family: var(--font-body);
+}
+
+#app {
+  min-height: 100dvh;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
 }
