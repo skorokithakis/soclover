@@ -6,6 +6,11 @@
     nextClover,
     turnGuessCard,
   } from "../actions";
+  import {
+    leafAtTop,
+    normaliseTurn,
+    turnBoardTowardLeaf,
+  } from "../boardRotation";
   import Banner from "../components/Banner.svelte";
   import Button from "../components/Button.svelte";
   import CardSlot from "../components/CardSlot.svelte";
@@ -64,6 +69,9 @@
   let busy = $state(false);
   // The toggle is per phone and belongs to one clover. Keeping the id it was turned on for means the next clover shows the team's guess again without an effect that could run a frame late.
   let answerForCloverId = $state<string | null>(null);
+  // Every player turns only their own copy of the board, so the rotation stays local to this phone.
+  // The turn belongs to one clover, like the answer toggle above. Keeping the author id with the angle makes the next clover read as upright in the same update that mounts its board, so the board never animates back from the old angle.
+  let turnedBoard = $state<{ authorId: string; degrees: number } | null>(null);
 
   const roundPlayers = $derived(room.roundPlayers);
   const authorIndex = $derived(room.game?.current_index ?? 0);
@@ -78,6 +86,12 @@
   const secondTry = $derived(guessState === "second");
   const fixedSlots = $derived(guess?.fixed ?? []);
   const wrongSlots = $derived(guess?.wrong ?? []);
+  const boardRotation = $derived(
+    turnedBoard !== null && turnedBoard.authorId === author?.id
+      ? turnedBoard.degrees
+      : 0,
+  );
+  const currentLeaf = $derived(leafAtTop(boardRotation));
   const showingAnswer = $derived(done && answerForCloverId === author?.id);
   // The done state shows the final placement, which may have changed since the first check, so its marks are recomputed instead of read from fixed and wrong.
   const checkedSlots = $derived(done && guess !== null ? check(guess) : []);
@@ -160,7 +174,9 @@
     drag === null || cards === null ? null : cards[drag.cardIndex],
   );
   const dragTurn = $derived(
-    drag === null || guess === null ? 0 : guess.rotations[drag.cardIndex],
+    drag === null || guess === null
+      ? 0
+      : normaliseTurn(guess.rotations[drag.cardIndex] + boardRotation),
   );
   const dragOuterEdges = $derived.by(() => {
     if (drag === null || guess === null || drag.fromSlot === null) {
@@ -265,7 +281,8 @@
       x: event.clientX,
       y: event.clientY,
       fromSlot,
-      size: element.getBoundingClientRect().width,
+      // The layout width ignores the board's turn transition, so a drag that starts mid-turn does not get a preview sized to the rotated bounding box.
+      size: element.offsetWidth,
       moved: false,
       authorId: author?.id ?? "",
       attempt: guessState,
@@ -362,6 +379,21 @@
     answerForCloverId = showingAnswer ? null : (author?.id ?? null);
   }
 
+  function setBoardRotation(degrees: number): void {
+    if (author !== null) {
+      turnedBoard = { authorId: author.id, degrees };
+    }
+  }
+
+  function turnBoard(): void {
+    setBoardRotation(boardRotation - 90);
+  }
+
+  // Tapping a leaf turns the board the short way, so the tapped clue comes to the top.
+  function showLeaf(leafIndex: number): void {
+    setBoardRotation(turnBoardTowardLeaf(boardRotation, leafIndex));
+  }
+
   // A gesture can become stale without another pointer event, for example when the next clover arrives through the subscription. Clearing it here also removes the card that follows the finger.
   $effect(() => {
     const currentAuthorId = author?.id ?? "";
@@ -419,69 +451,97 @@
   {/if}
 
   <div class="board-row">
-    <CloverBoard>
-      {#snippet slots()}
-        {#each SLOT_INDICES as slotIndex (slotIndex)}
-          {@const cardIndex =
-            done && showingAnswer
-              ? slotIndex
-              : (guess?.slots[slotIndex] ?? null)}
-          {@const card =
-            cards === null || cardIndex === null ? null : cards[cardIndex]}
-          {@const turn =
-            (done && showingAnswer) || cardIndex === null || guess === null
-              ? 0
-              : guess.rotations[cardIndex]}
-          <CardSlot
-            {slotIndex}
-            words={card === null ? null : wordsForCard(card)}
-            {turn}
-            outerEdges={showingAnswer
-              ? OUTER_EDGES_BY_SLOT[slotIndex]
-              : edgesForSlot(slotIndex, turn)}
-            showTick={!showingAnswer && tickSlots.includes(slotIndex)}
-            showCross={!showingAnswer && crossSlots.includes(slotIndex)}
-            holder={cardIndex === null
-              ? undefined
-              : (holderFor(cardIndex) ?? undefined)}
-            dragging={cardIndex !== null && isDragging(cardIndex)}
-            dropTarget={!authorIsLocal &&
-              !done &&
-              !fixedSlots.includes(slotIndex)}
-            onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
-          />
-        {/each}
-      {/snippet}
+    <!-- A new board for each clover starts upright without a transition. Resetting the angle on the same board would animate back from, say, -720deg and spin twice. -->
+    {#key author?.id}
+      <CloverBoard rotation={boardRotation}>
+        {#snippet slots()}
+          {#each SLOT_INDICES as slotIndex (slotIndex)}
+            {@const cardIndex =
+              done && showingAnswer
+                ? slotIndex
+                : (guess?.slots[slotIndex] ?? null)}
+            {@const card =
+              cards === null || cardIndex === null ? null : cards[cardIndex]}
+            {@const turn =
+              (done && showingAnswer) || cardIndex === null || guess === null
+                ? 0
+                : guess.rotations[cardIndex]}
+            <CardSlot
+              {slotIndex}
+              words={card === null ? null : wordsForCard(card)}
+              {turn}
+              shadowRotation={boardRotation}
+              outerEdges={showingAnswer
+                ? OUTER_EDGES_BY_SLOT[slotIndex]
+                : edgesForSlot(slotIndex, turn)}
+              showTick={!showingAnswer && tickSlots.includes(slotIndex)}
+              showCross={!showingAnswer && crossSlots.includes(slotIndex)}
+              holder={cardIndex === null
+                ? undefined
+                : (holderFor(cardIndex) ?? undefined)}
+              dragging={cardIndex !== null && isDragging(cardIndex)}
+              dropTarget={!authorIsLocal &&
+                !done &&
+                !fixedSlots.includes(slotIndex)}
+              onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
+            />
+          {/each}
+        {/snippet}
 
-      {#snippet topLeaf()}
-        <ClueLeaf
-          edge="top"
-          state={clueFor(0) === "" ? "empty" : "text"}
-          text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
-        />
-      {/snippet}
-      {#snippet rightLeaf()}
-        <ClueLeaf
-          edge="right"
-          state={clueFor(1) === "" ? "empty" : "text"}
-          text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
-        />
-      {/snippet}
-      {#snippet bottomLeaf()}
-        <ClueLeaf
-          edge="bottom"
-          state={clueFor(2) === "" ? "empty" : "text"}
-          text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
-        />
-      {/snippet}
-      {#snippet leftLeaf()}
-        <ClueLeaf
-          edge="left"
-          state={clueFor(3) === "" ? "empty" : "text"}
-          text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
-        />
-      {/snippet}
-    </CloverBoard>
+        {#snippet topLeaf()}
+          <ClueLeaf
+            edge="top"
+            state={clueFor(0) === "" ? "empty" : "text"}
+            text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
+            onclick={currentLeaf === 0 ? undefined : () => showLeaf(0)}
+          />
+        {/snippet}
+        {#snippet rightLeaf()}
+          <ClueLeaf
+            edge="right"
+            state={clueFor(1) === "" ? "empty" : "text"}
+            text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
+            onclick={currentLeaf === 1 ? undefined : () => showLeaf(1)}
+          />
+        {/snippet}
+        {#snippet bottomLeaf()}
+          <ClueLeaf
+            edge="bottom"
+            state={clueFor(2) === "" ? "empty" : "text"}
+            text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
+            onclick={currentLeaf === 2 ? undefined : () => showLeaf(2)}
+          />
+        {/snippet}
+        {#snippet leftLeaf()}
+          <ClueLeaf
+            edge="left"
+            state={clueFor(3) === "" ? "empty" : "text"}
+            text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
+            onclick={currentLeaf === 3 ? undefined : () => showLeaf(3)}
+          />
+        {/snippet}
+      </CloverBoard>
+    {/key}
+  </div>
+
+  <div class="turn-row">
+    <Button variant="secondary" size="compact" onclick={turnBoard}>
+      <svg
+        aria-hidden="true"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M20 12a8 8 0 1 1-2.6-5.9"></path>
+        <path d="M20 3v5h-5"></path>
+      </svg>
+      Turn board
+    </Button>
   </div>
 
   {#if done}
@@ -501,7 +561,9 @@
             words={cards === null
               ? EMPTY_WORDS
               : wordsForCard(cards[cardIndex])}
-            turn={guess?.rotations[cardIndex] ?? 0}
+            turn={normaliseTurn(
+              (guess?.rotations[cardIndex] ?? 0) + boardRotation,
+            )}
             outerEdges={ALL_EDGES}
             size={108}
             tilt={holderFor(cardIndex) === null ? 0 : -4}
@@ -590,6 +652,11 @@
   }
 
   .board-row {
+    display: flex;
+    justify-content: center;
+  }
+
+  .turn-row {
     display: flex;
     justify-content: center;
   }

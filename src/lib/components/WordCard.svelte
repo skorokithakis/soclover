@@ -94,8 +94,9 @@
       return;
     }
 
-    // CSS interpolates the numeric angle, so a direct 270 to 0 change would spin backwards. Adding the clockwise step keeps every turn clockwise.
-    animatedTurn += (turn - previousTurn + 360) % 360;
+    // CSS interpolates the numeric angle, so a direct 270 to 0 change would spin backwards. Adding the step keeps a tap turn clockwise. A three-quarter step only comes from the board turning counterclockwise under a pool card on the guess screen, so it goes one quarter back instead of spinning most of the way round.
+    const clockwiseStep = (turn - previousTurn + 360) % 360;
+    animatedTurn += clockwiseStep === 270 ? -90 : clockwiseStep;
     previousTurn = turn;
   });
 </script>

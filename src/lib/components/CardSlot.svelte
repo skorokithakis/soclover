@@ -11,6 +11,8 @@
     slotIndex: SlotIndex;
     words: CardWords | null;
     turn?: Rotation;
+    /** The screen's rotation around the card, so the hard shadow can stay at the screen's bottom right. */
+    shadowRotation?: number;
     outerEdges?: readonly CardEdge[];
     showTick?: boolean;
     showCross?: boolean;
@@ -25,6 +27,7 @@
     slotIndex,
     words,
     turn = 0,
+    shadowRotation = 0,
     outerEdges = ["top", "right", "bottom", "left"],
     showTick = false,
     showCross = false,
@@ -48,6 +51,7 @@
     <WordCard
       {words}
       {turn}
+      {shadowRotation}
       {outerEdges}
       {showTick}
       {showCross}

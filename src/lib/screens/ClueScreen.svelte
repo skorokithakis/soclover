@@ -14,6 +14,7 @@
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
   import WordCard from "../components/WordCard.svelte";
+  import { leafAtTop, turnBoardTowardLeaf } from "../boardRotation";
   import { room, type PlayerRecord } from "../room.svelte";
   import {
     countFilledClues,
@@ -53,7 +54,7 @@
   const cards = $derived(localPlayer?.cards ?? null);
   const answerCards = $derived(cards === null ? [] : cards.slice(0, 4));
   // The board turns counterclockwise, so the leaf order top, right, bottom, left matches the order of the clue writes.
-  const currentLeaf = $derived((((-boardRotation / 90) % 4) + 4) % 4);
+  const currentLeaf = $derived(leafAtTop(boardRotation));
   const locked = $derived(localPlayer?.clues_locked ?? false);
   const filledCount = $derived(countFilledClues(draftClues));
   const lockedCount = $derived(
@@ -124,9 +125,7 @@
 
   // Tapping a leaf turns the board the short way, so a tap on the leaf that is already closest does not spin the board most of the way around.
   function showLeaf(leafIndex: number): void {
-    const targetRotation = -90 * leafIndex;
-    const difference = (((targetRotation - boardRotation) % 360) + 360) % 360;
-    boardRotation += difference > 180 ? difference - 360 : difference;
+    boardRotation = turnBoardTowardLeaf(boardRotation, leafIndex);
   }
 
   function handleClueInput(leafIndex: number, value: string): void {
