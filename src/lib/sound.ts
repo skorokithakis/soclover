@@ -2,7 +2,8 @@ import type { Ggwave, Parameters } from "ggwave";
 import { parseRoomCode } from "./roomCode";
 
 const SCRIPT_PROCESSOR_BUFFER_SIZE = 1024;
-const TRANSMISSION_REPEATS = 3;
+// In tests on real phones, the listener always caught the code on the first play. The second play is a spare. Three plays were annoying, and a player who needs more can tap again.
+const TRANSMISSION_REPEATS = 2;
 const REPEAT_GAP_SECONDS = 0.3;
 const VOLUME = 50;
 // ggwave derives its tone frequencies from the operating sample rate, so every phone has to process the same rate or their tones land on different bins. The protocols are designed for 48000.
