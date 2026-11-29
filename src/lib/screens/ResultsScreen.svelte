@@ -1,15 +1,39 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { playAgain } from "../actions";
   import Button from "../components/Button.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
-  import { leaveRoom, room } from "../room.svelte";
+  import { leaveRoom, room, type PlayerRecord } from "../room.svelte";
   import { FIRST_CHECK_SCORE, type Clues } from "../rules";
 
   let busy = $state(false);
 
-  const roundPlayers = $derived(room.roundPlayers);
+  // A player who leaves after the results deletes their record, and every other phone would drop that row and shrink the team score. The round is over, so the screen keeps the last record of each player it has seen. The list lives here rather than in the room because App mounts this screen only for the results phase, and that unmount is what lets the next round start from the room's current players.
+  let roundPlayers = $state.raw<PlayerRecord[]>(room.roundPlayers);
+
+  $effect(() => {
+    const current = room.roundPlayers;
+    // Untracked so that the effect's own write does not schedule another run.
+    const previous = untrack(() => roundPlayers);
+    // Room order is the scoreboard order, so known players keep their place and later arrivals go to the end.
+    const next = previous.map(
+      (seen) => current.find((player) => player.id === seen.id) ?? seen,
+    );
+    for (const player of current) {
+      if (!previous.some((seen) => seen.id === player.id)) {
+        next.push(player);
+      }
+    }
+    if (
+      next.length !== previous.length ||
+      next.some((player, index) => player !== previous[index])
+    ) {
+      roundPlayers = next;
+    }
+  });
+
   const teamScore = $derived(
     roundPlayers.reduce((total, player) => total + player.score, 0),
   );
