@@ -1,6 +1,6 @@
 import { ROTATIONS, type Rotation } from "./rules";
 
-// The board turns counterclockwise, so the leaves reach the top in the order top, right, bottom, left.
+// A positive angle turns the board clockwise, which brings the left leaf to the top first.
 export function leafAtTop(boardRotation: number): number {
   return (((-boardRotation / 90) % 4) + 4) % 4;
 }

@@ -386,7 +386,7 @@
   }
 
   function turnBoard(): void {
-    setBoardRotation(boardRotation - 90);
+    setBoardRotation(boardRotation + 90);
   }
 
   // Tapping a leaf turns the board the short way, so the tapped clue comes to the top.

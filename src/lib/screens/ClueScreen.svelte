@@ -53,7 +53,7 @@
   const roundPlayers = $derived(room.roundPlayers);
   const cards = $derived(localPlayer?.cards ?? null);
   const answerCards = $derived(cards === null ? [] : cards.slice(0, 4));
-  // The board turns counterclockwise, so the leaf order top, right, bottom, left matches the order of the clue writes.
+  // The Turn board button turns the board clockwise to match its icon, so the button brings the leaves to the top in the order top, left, bottom, right. Each leaf saves to its own clue index, so the order of writing does not matter.
   const currentLeaf = $derived(leafAtTop(boardRotation));
   const locked = $derived(localPlayer?.clues_locked ?? false);
   const filledCount = $derived(countFilledClues(draftClues));
@@ -120,7 +120,7 @@
   }
 
   function turnBoard(): void {
-    boardRotation -= 90;
+    boardRotation += 90;
   }
 
   // Tapping a leaf turns the board the short way, so a tap on the leaf that is already closest does not spin the board most of the way around.
