@@ -55,6 +55,13 @@ type PlayerUpdate = Partial<
   >
 >;
 
+// The guess_state the move was computed in travels beside the body rather than in it: the update rule reads it from a header, and no column holds it.
+interface PlayerWrite {
+  change: PlayerUpdate;
+  /** Null for a write that either sets guess_state itself or leaves guess alone, because the rule exempts both. */
+  expectedGuessState: GuessState | "" | null;
+}
+
 type RoomFailure =
   "unknown-code" | "room-full" | "game-started" | "rate-limited" | "name-taken";
 
@@ -139,7 +146,7 @@ let unsubscribePlayers: UnsubscribeFunc | null = null;
 // One ordered write queue per player record. The local preview is already on screen, so a queue keeps this client's absolute writes from overtaking each other.
 const playerWriteQueues = new Map<
   string,
-  PlayerWriteQueue<PlayerUpdate, PlayerRecord>
+  PlayerWriteQueue<PlayerWrite, PlayerRecord>
 >();
 
 // A counter per record lets a post-drain read notice that a preview or a realtime event supplied newer state while the read was in flight.
@@ -262,22 +269,33 @@ export async function updateGame(
 export function updatePlayer(
   playerId: string,
   change: PlayerUpdate,
-): Promise<PlayerRecord> {
+  options: { expectedGuessState?: GuessState | "" } = {},
+): Promise<PlayerRecord | null> {
   previewPlayerUpdate(playerId, change);
-  return getPlayerWriteQueue(playerId).enqueue(change);
+  return getPlayerWriteQueue(playerId).enqueue({
+    change,
+    expectedGuessState: options.expectedGuessState ?? null,
+  });
 }
 
 // Phase changes must not overtake the player writes that justify them, or a failed lock or check would already have moved the room on.
 export function hasPendingPlayerWrites(playerId?: string): boolean {
   if (playerId !== undefined) {
-    return playerWriteQueues.get(playerId)?.busy ?? false;
+    return isPlayerWritePending(playerWriteQueues.get(playerId));
   }
   for (const queue of playerWriteQueues.values()) {
-    if (queue.busy) {
+    if (isPlayerWritePending(queue)) {
       return true;
     }
   }
   return false;
+}
+
+// A queue that is reading the stored record after a failed write is still settling. Its preview may show a discarded state, such as the "done" of a check that never saved, so a phase change must not overtake it.
+function isPlayerWritePending(
+  queue: PlayerWriteQueue<PlayerWrite, PlayerRecord> | undefined,
+): boolean {
+  return queue !== undefined && (queue.busy || queue.refreshing);
 }
 
 function previewPlayerUpdate(playerId: string, change: PlayerUpdate): void {
@@ -291,7 +309,7 @@ function previewPlayerUpdate(playerId: string, change: PlayerUpdate): void {
 
 function getPlayerWriteQueue(
   playerId: string,
-): PlayerWriteQueue<PlayerUpdate, PlayerRecord> {
+): PlayerWriteQueue<PlayerWrite, PlayerRecord> {
   const existing = playerWriteQueues.get(playerId);
   if (existing !== undefined) {
     return existing;
@@ -299,8 +317,18 @@ function getPlayerWriteQueue(
 
   // The queue outlives a leave until its last write returns, so it keeps the session that created it and drops results from an older one.
   const identity = sessionIdentity;
-  const queue = new PlayerWriteQueue<PlayerUpdate, PlayerRecord>({
-    write: (change) => writePlayerRecord(playerId, change),
+  const queue = new PlayerWriteQueue<PlayerWrite, PlayerRecord>({
+    write: (queued) => writePlayerRecord(playerId, queued),
+    // Both changes were computed from a preview, and the newer preview is the one on screen, so the newer expected state is the one the merged write must send. The bodies still merge field by field, because the merged write carries the newer value of every field either change touched.
+    merge: (pending, next) => ({
+      change:
+        pending === null ? next.change : { ...pending.change, ...next.change },
+      expectedGuessState:
+        next.expectedGuessState ?? pending?.expectedGuessState ?? null,
+    }),
+    // The compare-and-set rule refuses a move that was computed before a check ended the try. That is the expected outcome of a stale tap, not a failure to report.
+    isRefusal: (queued, error) =>
+      queued.expectedGuessState !== null && isRejectedWrite(error),
     // A delete event removes this queue and the player row, so a write response that arrives afterwards must not put the player back on screen.
     apply: (record) => {
       if (
@@ -319,7 +347,7 @@ function getPlayerWriteQueue(
       }
       // A failed write leaves the preview ahead of the server. A skipped event means another player changed the record while the queue was busy. Both cases need one read of the stored record.
       if (error !== null || skippedEvent) {
-        void refreshPlayerAfterWrites(playerId);
+        return refreshPlayerAfterWrites(playerId);
       }
     },
   });
@@ -329,16 +357,23 @@ function getPlayerWriteQueue(
 
 async function writePlayerRecord(
   playerId: string,
-  change: PlayerUpdate,
+  queued: PlayerWrite,
 ): Promise<PlayerRecord> {
   const game = requireGame();
+  const headers: Record<string, string> = { "X-Room-Id": game.id };
+  // The header, not a body field, carries the state the move was based on. The update rule compares it with the stored row, so a move that lands after a check leaves the board alone.
+  if (queued.expectedGuessState !== null) {
+    headers["X-Expected-Guess-State"] = queued.expectedGuessState;
+  }
   // The queue already orders this client's writes, and two players may act at the same moment. Last write wins, so the SDK must not cancel the earlier request of the same record.
   return pb
     .collection<PlayerRecord>("soclover_players")
-    .update(playerId, change, {
-      headers: { "X-Room-Id": game.id },
-      requestKey: null,
-    });
+    .update(playerId, queued.change, { headers, requestKey: null });
+}
+
+// A 404 from a player update is a rule refusal rather than a missing row: a delete already ends this session, so no other path can remove the record underneath a queued write.
+function isRejectedWrite(error: unknown): boolean {
+  return error instanceof ClientResponseError && error.status === 404;
 }
 
 function applyServerPlayer(incoming: PlayerRecord): void {

@@ -159,7 +159,11 @@ export async function holdCard(cardIndex: CardIndex): Promise<void> {
   }
   const localPlayer = requireLocalPlayer();
   const nextGuess = setCardHolder(guess, cardIndex, localPlayer.id);
-  await updatePlayer(player.id, { guess: nextGuess });
+  await updatePlayer(
+    player.id,
+    { guess: nextGuess },
+    { expectedGuessState: player.guess_state },
+  );
 }
 
 export async function dropCard(
@@ -180,7 +184,11 @@ export async function dropCard(
     nextGuess = placeCard(guess, cardIndex, target);
   }
 
-  await updatePlayer(player.id, { guess: nextGuess });
+  await updatePlayer(
+    player.id,
+    { guess: nextGuess },
+    { expectedGuessState: player.guess_state },
+  );
 }
 
 export async function turnGuessCard(cardIndex: CardIndex): Promise<void> {
@@ -190,7 +198,11 @@ export async function turnGuessCard(cardIndex: CardIndex): Promise<void> {
   }
 
   const nextGuess = turnCard(guess, cardIndex);
-  await updatePlayer(player.id, { guess: nextGuess });
+  await updatePlayer(
+    player.id,
+    { guess: nextGuess },
+    { expectedGuessState: player.guess_state },
+  );
 }
 
 export async function checkGuess(): Promise<void> {

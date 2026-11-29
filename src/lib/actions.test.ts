@@ -12,6 +12,13 @@ const mocks = vi.hoisted(() => ({
         (player) => (player as { cards: unknown }).cards !== null,
       );
     },
+    get localPlayer(): unknown {
+      return (
+        this.players.find(
+          (player) => (player as { id: string }).id === this.playerId,
+        ) ?? null
+      );
+    },
   },
   updatePlayer: vi.fn(),
   updateGame: vi.fn(),
@@ -29,8 +36,11 @@ import {
   advanceToGuessWhenAllLocked,
   checkGuess,
   continueWithoutPlayer,
+  dropCard,
+  holdCard,
   nextClover,
   startGame,
+  turnGuessCard,
 } from "./actions";
 
 const game: GameRecord = {
@@ -310,6 +320,24 @@ describe("checkGuess", () => {
       guess_state: "done",
       score: 2,
     });
+  });
+});
+
+describe("moves", () => {
+  it("sends the guess state each move was computed in", async () => {
+    const author = createPlayer("aaaaaaaaaaaaaaa", true);
+    author.guess = createGuess([0, 1, 2, 3], [0, 0, 0, 0, 0], [4]);
+    author.guess_state = "second";
+    placeInGuessPhase([author, createPlayer("bbbbbbbbbbbbbbb")]);
+
+    await holdCard(0);
+    await dropCard(0, "pool");
+    await turnGuessCard(0);
+
+    expect(mocks.updatePlayer).toHaveBeenCalledTimes(3);
+    for (const call of mocks.updatePlayer.mock.calls) {
+      expect(call[2]).toEqual({ expectedGuessState: "second" });
+    }
   });
 });
 

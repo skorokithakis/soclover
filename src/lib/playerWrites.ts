@@ -1,13 +1,23 @@
 // The write queue is a plain class so that its ordering and merge rules can be tested without a browser. The room module supplies the PocketBase write, the local preview and the post-drain refresh.
 interface PlayerWriteQueueOptions<Change, Record> {
   write: (change: Change) => Promise<Record>;
+  /** Combines a change with the newer one that arrived while it waited, in place of the default shallow merge. */
+  merge?: (pending: Change | null, next: Change) => Change;
+  /**
+   * A refusal the caller predicted, such as a compare-and-set rule the record has already moved past. The caller gets no error, but the record is still read again so the preview snaps back.
+   */
+  isRefusal?: (change: Change, error: unknown) => boolean;
   /** Applies the server's response only when no later change is waiting behind it. */
   apply: (record: Record) => void;
-  onDrain: (result: { skippedEvent: boolean; error: unknown | null }) => void;
+  /** Runs once the queue empties, and may read the stored record first. The queue counts that read as still settling. */
+  onDrain: (result: {
+    skippedEvent: boolean;
+    error: unknown | null;
+  }) => void | Promise<void>;
 }
 
 interface Waiter<Record> {
-  resolve: (record: Record) => void;
+  resolve: (record: Record | null) => void;
   reject: (error: unknown) => void;
 }
 
@@ -24,6 +34,7 @@ export class PlayerWriteQueue<Change extends object, Record> {
   private currentWaiters: Waiter<Record>[] = [];
   private pendingWaiters: Waiter<Record>[] = [];
   private skippedEvent = false;
+  private drainRefresh: Promise<void> | null = null;
 
   constructor(
     private readonly options: PlayerWriteQueueOptions<Change, Record>,
@@ -33,21 +44,28 @@ export class PlayerWriteQueue<Change extends object, Record> {
     return this.inFlight || this.pendingChange !== null;
   }
 
+  // A failed write leaves the preview ahead of the server until the drain has read the stored record, and a caller that acts on that preview in the meantime can move the room on from a discarded state.
+  get refreshing(): boolean {
+    return this.drainRefresh !== null;
+  }
+
   // A realtime event for this record arrived while the local view was ahead of the server.
   markEventSkipped(): void {
     this.skippedEvent = true;
   }
 
-  enqueue(change: Change): Promise<Record> {
+  enqueue(change: Change): Promise<Record | null> {
     if (this.inFlight) {
-      this.pendingChange = mergeChanges(this.pendingChange, change);
-      return new Promise<Record>((resolve, reject) => {
+      this.pendingChange = this.options.merge
+        ? this.options.merge(this.pendingChange, change)
+        : mergeChanges(this.pendingChange, change);
+      return new Promise<Record | null>((resolve, reject) => {
         this.pendingWaiters.push({ resolve, reject });
       });
     }
 
     this.inFlight = true;
-    return new Promise<Record>((resolve, reject) => {
+    return new Promise<Record | null>((resolve, reject) => {
       this.currentWaiters = [{ resolve, reject }];
       void this.flush(change);
     });
@@ -80,9 +98,10 @@ export class PlayerWriteQueue<Change extends object, Record> {
       this.inFlight = false;
       const skippedEvent = this.skippedEvent;
       this.skippedEvent = false;
-      this.options.onDrain({ skippedEvent, error: null });
+      this.drain({ skippedEvent, error: null });
     } catch (error) {
       // A failed write cancels everything queued behind it, because the server state is now the only trustworthy base for the next attempt.
+      const refused = this.options.isRefusal?.(change, error) === true;
       const waiters = [...this.currentWaiters, ...this.pendingWaiters];
       this.currentWaiters = [];
       this.pendingWaiters = [];
@@ -91,9 +110,25 @@ export class PlayerWriteQueue<Change extends object, Record> {
       this.skippedEvent = false;
 
       for (const waiter of waiters) {
-        waiter.reject(error);
+        if (refused) {
+          waiter.resolve(null);
+        } else {
+          waiter.reject(error);
+        }
       }
-      this.options.onDrain({ skippedEvent: false, error });
+      this.drain({ skippedEvent: false, error });
+    }
+  }
+
+  private drain(result: {
+    skippedEvent: boolean;
+    error: unknown | null;
+  }): void {
+    const refresh = this.options.onDrain(result);
+    if (refresh !== undefined) {
+      this.drainRefresh = refresh.finally(() => {
+        this.drainRefresh = null;
+      });
     }
   }
 }

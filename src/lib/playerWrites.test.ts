@@ -123,4 +123,101 @@ describe("PlayerWriteQueue", () => {
     await expect(retried).resolves.toEqual({ value: 3 });
     expect(write).toHaveBeenNthCalledWith(2, { value: 3 });
   });
+
+  it("merges waiting changes with the merge rule instead of shallowly", async () => {
+    const firstWrite = deferred<{ value: number }>();
+    const secondWrite = deferred<{ value: number }>();
+    const write = vi
+      .fn<(change: Change) => Promise<{ value: number }>>()
+      .mockReturnValueOnce(firstWrite.promise)
+      .mockReturnValueOnce(secondWrite.promise);
+    const queue = new PlayerWriteQueue<Change, { value: number }>({
+      write,
+      merge: (pending, next) => ({
+        value: next.value,
+        extra: next.extra ?? pending?.extra,
+      }),
+      apply: vi.fn(),
+      onDrain: vi.fn(),
+    });
+
+    const first = queue.enqueue({ value: 1, extra: "first" });
+    const second = queue.enqueue({ value: 2 });
+    const third = queue.enqueue({ value: 3, extra: "third" });
+
+    firstWrite.resolve({ value: 1 });
+    await settle();
+
+    expect(write).toHaveBeenNthCalledWith(2, { value: 3, extra: "third" });
+
+    secondWrite.resolve({ value: 3 });
+    await expect(first).resolves.toEqual({ value: 1 });
+    await expect(second).resolves.toEqual({ value: 3 });
+    await expect(third).resolves.toEqual({ value: 3 });
+  });
+
+  it("resolves a refused write and still reads the stored record", async () => {
+    const write = vi
+      .fn<(change: Change) => Promise<{ value: number }>>()
+      .mockRejectedValue(new Error("refused"));
+    const apply = vi.fn();
+    const onDrain = vi.fn();
+    const queue = new PlayerWriteQueue<Change, { value: number }>({
+      write,
+      isRefusal: (change, error) =>
+        change.value === 1 &&
+        error instanceof Error &&
+        error.message === "refused",
+      apply,
+      onDrain,
+    });
+
+    const refused = queue.enqueue({ value: 1 });
+    const behind = queue.enqueue({ value: 2 });
+
+    await expect(refused).resolves.toBeNull();
+    await expect(behind).resolves.toBeNull();
+
+    expect(apply).not.toHaveBeenCalled();
+    // The drain reads the stored record, which rolls the preview back to the server state.
+    expect(onDrain).toHaveBeenCalledWith({
+      skippedEvent: false,
+      error: expect.any(Error),
+    });
+    expect(queue.busy).toBe(false);
+  });
+
+  it("stays busy until the drain has read the stored record", async () => {
+    const write = deferred<{ value: number }>();
+    const refresh = deferred<void>();
+    const queue = new PlayerWriteQueue<Change, { value: number }>({
+      write: () => write.promise,
+      apply: vi.fn(),
+      onDrain: () => refresh.promise,
+    });
+
+    const result = queue.enqueue({ value: 1 });
+    write.resolve({ value: 1 });
+    await settle();
+
+    expect(queue.busy).toBe(false);
+    expect(queue.refreshing).toBe(true);
+
+    refresh.resolve(undefined);
+    await settle();
+
+    expect(queue.refreshing).toBe(false);
+    await expect(result).resolves.toEqual({ value: 1 });
+  });
+
+  it("rejects a write that only looks like a refusal", async () => {
+    const queue = new PlayerWriteQueue<Change, { value: number }>({
+      write: () => Promise.reject(new Error("refused")),
+      isRefusal: (change) => change.value === 2,
+      apply: vi.fn(),
+      onDrain: vi.fn(),
+    });
+
+    await expect(queue.enqueue({ value: 1 })).rejects.toThrow("refused");
+  });
 });
