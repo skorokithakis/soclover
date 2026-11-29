@@ -86,6 +86,21 @@
       <div class="code-value">{room.game?.code ?? ""}</div>
       <div class="code-hint">Tell this code to the other players</div>
       <Button variant="secondary" size="compact" onclick={handleTransmit}>
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path d="M19 5a10 10 0 0 1 0 14"></path>
+        </svg>
         Transmit
       </Button>
     </div>
