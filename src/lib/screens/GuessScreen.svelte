@@ -79,6 +79,11 @@
   const authorIsLocal = $derived(
     author !== null && author.id === room.playerId,
   );
+  // The author has already had their turn, and a player who joined after the deal is not in the round. Both watch this clover, so every interaction asks for the right to act rather than for the author's own screen, which they both lack.
+  const canAct = $derived(
+    !authorIsLocal &&
+      roundPlayers.some((player) => player.id === room.playerId),
+  );
   const cards = $derived(author?.cards ?? null);
   const guess = $derived(author?.guess ?? null);
   const guessState = $derived(author?.guess_state ?? "first");
@@ -229,10 +234,12 @@
     return drag !== null && drag.moved && drag.cardIndex === cardIndex;
   }
 
-  // The gesture belongs to one clover and one attempt. A change to either makes its card index and its drop target meaningless, so the gesture ends without a write.
+  // The gesture belongs to one clover and one attempt. A change to either makes its card index and its drop target meaningless, so the gesture ends without a write. A player who leaves the round mid-gesture, for example through a late "Continue without player", also loses the right to write.
   function gestureIsStale(gesture: DragState): boolean {
     return (
-      gesture.authorId !== (author?.id ?? "") || gesture.attempt !== guessState
+      !canAct ||
+      gesture.authorId !== (author?.id ?? "") ||
+      gesture.attempt !== guessState
     );
   }
 
@@ -242,7 +249,7 @@
   ): ((event: PointerEvent) => void) | undefined {
     if (
       cardIndex === null ||
-      authorIsLocal ||
+      !canAct ||
       done ||
       fixedSlots.includes(slotIndex)
     ) {
@@ -254,7 +261,7 @@
   function poolPointerHandler(
     cardIndex: CardIndex,
   ): ((event: PointerEvent) => void) | undefined {
-    if (authorIsLocal || done) {
+    if (!canAct || done) {
       return undefined;
     }
     return (event) => beginPress(cardIndex, null, event);
@@ -396,12 +403,7 @@
 
   // A gesture can become stale without another pointer event, for example when the next clover arrives through the subscription. Clearing it here also removes the card that follows the finger.
   $effect(() => {
-    const currentAuthorId = author?.id ?? "";
-    const attempt = guessState;
-    if (drag === null) {
-      return;
-    }
-    if (drag.authorId !== currentAuthorId || drag.attempt !== attempt) {
+    if (drag !== null && gestureIsStale(drag)) {
       drag = null;
     }
   });
@@ -480,9 +482,7 @@
                 ? undefined
                 : (holderFor(cardIndex) ?? undefined)}
               dragging={cardIndex !== null && isDragging(cardIndex)}
-              dropTarget={!authorIsLocal &&
-                !done &&
-                !fixedSlots.includes(slotIndex)}
+              dropTarget={canAct && !done && !fixedSlots.includes(slotIndex)}
               onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
             />
           {/each}
@@ -524,6 +524,12 @@
     {/key}
   </div>
 
+  {#if !done && !canAct && !authorIsLocal}
+    <p class="watch-hint">
+      You are not in this round. You can watch, but you cannot move the cards.
+    </p>
+  {/if}
+
   <div class="turn-row">
     <Button variant="secondary" size="compact" onclick={turnBoard}>
       <svg
@@ -552,9 +558,13 @@
     </div>
   {/if}
 
-  {#if !done && !authorIsLocal}
+  {#if !done}
     <div class="pool-section">
-      <div class={secondTry ? "pool-hint" : "pool-label"}>{poolLabel}</div>
+      {#if canAct}
+        <div class={secondTry ? "pool-hint" : "pool-label"}>{poolLabel}</div>
+      {:else}
+        <div class="pool-label">Cards</div>
+      {/if}
       <div class="pool" data-drop-pool>
         {#each guess?.pool ?? [] as cardIndex (cardIndex)}
           <WordCard
@@ -577,7 +587,7 @@
   {/if}
 
   {#if authorIsLocal && !done}
-    <p class="author-hint">
+    <p class="watch-hint">
       You see each move of your team. You cannot move the cards.
     </p>
   {/if}
@@ -598,7 +608,8 @@
     </div>
   {/if}
 
-  {#if done || !authorIsLocal}
+  <!-- The author may move the game on once the clover is done, as before. Only players outside the round never get the button, because the actions assume a round player. -->
+  {#if canAct || (authorIsLocal && done)}
     <div class="main-action">
       <Button
         variant="primary"
@@ -693,7 +704,7 @@
     padding-left: 2px;
   }
 
-  .author-hint {
+  .watch-hint {
     margin: 0;
     color: var(--colour-ink-secondary);
     font-size: 15px;

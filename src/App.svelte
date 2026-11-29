@@ -23,10 +23,13 @@
   <LobbyScreen />
 {:else if room.game.phase === "results"}
   <ResultsScreen />
-{:else if room.localPlayer !== null && room.localPlayer.cards === null}
-  <WaitingScreen />
 {:else if room.game.phase === "clues"}
-  <ClueScreen />
+  <!-- A player who joined after the deal is not in the round. The guess phase is the team playing in the open, so that player watches it, but the clues phase holds nothing for them yet. -->
+  {#if room.localPlayer !== null && room.localPlayer.cards === null}
+    <WaitingScreen />
+  {:else}
+    <ClueScreen />
+  {/if}
 {:else if room.game.phase === "guess"}
   <GuessScreen />
 {/if}

@@ -10,8 +10,7 @@
   <div class="message">
     <h1>The game started without you</h1>
     <p>
-      You play in the next game. This screen changes when the room returns to
-      the lobby.
+      You play in the next game. You can watch when the team starts to guess.
     </p>
   </div>
 
