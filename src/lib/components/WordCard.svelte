@@ -76,6 +76,12 @@
   );
   const interactive = $derived(onpointerdown !== undefined);
 
+  // The card face was drawn around nine-letter words, so longer ones shrink in proportion to their length. The result is about the width of a nine-letter word, which keeps the last letters clear of the neighbouring edges. Array.from counts characters rather than UTF-16 units, matching the long-word class below.
+  function edgeFontScale(word: string): number {
+    const length = Array.from(word).length;
+    return length > 9 ? 9 / length : 1;
+  }
+
   // A box-shadow offset rotates with its element. Multiplying the 3px offset by the inverse of the screen rotation keeps the shadow pointing down and right after the board or the card turns.
   const shadowRadians = $derived((shadowRotation * Math.PI) / 180);
   const shadowOffsetX = $derived(
@@ -121,6 +127,7 @@
           class="edge"
           class:outer={outerEdges.includes(edge.name)}
           class:long={Array.from(words[edge.name]).length > 8}
+          style:--word-scale={edgeFontScale(words[edge.name])}
           style:transform={`rotate(${edge.rotation}deg)`}
         >
           {words[edge.name]}
@@ -246,9 +253,11 @@
     color: var(--colour-ink);
   }
 
-  /* Nine-letter words reach the corners on the smallest cards. A slightly smaller, tighter face keeps them clear of the neighbouring edges without changing shorter reference words. */
+  /* Nine-letter words reach the corners on the smallest cards. A slightly smaller, tighter face keeps them clear of the neighbouring edges without changing shorter reference words. Words longer than nine shrink further by the same proportion, so they stay about as wide as a nine-letter word instead of running into the neighbouring edges. */
   .edge.long {
-    font-size: calc(var(--word-card-font-size, 12px) * 0.9);
+    font-size: calc(
+      var(--word-card-font-size, 12px) * 0.9 * var(--word-scale, 1)
+    );
     letter-spacing: 0.01em;
   }
 

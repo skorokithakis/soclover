@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CARD_COUNT,
   applyFirstCheck,
   check,
   deal,
@@ -8,9 +9,12 @@ import {
   rotateCardClockwise,
   scoreCheck,
   turnCard,
+  type Card,
   type Guess,
   type Rotation,
 } from "./rules";
+import { greekCards } from "./words/el";
+import { englishCards } from "./words/en";
 
 function createGuess(
   slots: Guess["slots"],
@@ -283,10 +287,41 @@ describe("scoring", () => {
 });
 
 describe.each(["en", "el"] as const)("%s deal", (language) => {
-  it("uses every word at most once across the whole game", () => {
-    const deals = deal(language, 6);
-    const words = deals.flatMap(({ cards }) => cards.flatMap((card) => card));
-    expect(words).toHaveLength(6 * 5 * 4);
-    expect(new Set(words).size).toBe(words.length);
+  const deck = language === "en" ? englishCards : greekCards;
+  const maximumPlayerCount = Math.floor(deck.length / CARD_COUNT);
+
+  it("deals whole cards, each a cyclic turn of one deck card", () => {
+    const cards = deal(language, 6).flatMap(({ cards }) => cards);
+
+    for (const card of cards) {
+      expect(deck.some((deckCard) => isCyclicTurn(card, deckCard))).toBe(true);
+    }
+  });
+
+  it("deals each deck card at most once", () => {
+    const dealt = deal(language, 6).flatMap(({ cards }) => cards);
+    const indices = dealt.map((card) =>
+      deck.findIndex((deckCard) => isCyclicTurn(card, deckCard)),
+    );
+
+    expect(new Set(indices).size).toBe(indices.length);
+  });
+
+  it("deals as many cards as the deck can fill and throws when it runs out", () => {
+    const cards = deal(language, maximumPlayerCount).flatMap(
+      (playerDeal) => playerDeal.cards,
+    );
+    expect(cards).toHaveLength(maximumPlayerCount * CARD_COUNT);
+
+    expect(() => deal(language, maximumPlayerCount + 1)).toThrow(
+      `The ${language} deck has ${deck.length} cards, but ${maximumPlayerCount + 1} players need ${(maximumPlayerCount + 1) * CARD_COUNT}.`,
+    );
   });
 });
+
+// The four words keep their order around the card, so only a cyclic turn of the deck card is allowed.
+function isCyclicTurn(card: Card, deckCard: Card): boolean {
+  return [0, 1, 2, 3].some((offset) =>
+    card.every((word, index) => word === deckCard[(index + offset) % 4]),
+  );
+}

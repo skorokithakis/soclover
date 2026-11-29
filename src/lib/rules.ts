@@ -1,10 +1,9 @@
 // All game rules live here as plain functions so the sync layer and every screen share one definition of dealing, checking and scoring. Nothing in this file touches Svelte or PocketBase.
-import { greekWords } from "./words/el";
-import { englishWords } from "./words/en";
+import { greekCards } from "./words/el";
+import { englishCards } from "./words/en";
 
 export type Language = "en" | "el";
 
-export const WORDS_PER_CARD = 4;
 export const CARD_COUNT = 5;
 export const SLOT_COUNT = 4;
 export const FIRST_CHECK_SCORE = 6;
@@ -62,9 +61,9 @@ interface PlayerDeal {
 
 type CheckAttempt = "first" | "second";
 
-const wordsByLanguage: Record<Language, readonly string[]> = {
-  en: englishWords,
-  el: greekWords,
+const cardsByLanguage: Record<Language, readonly Card[]> = {
+  en: englishCards,
+  el: greekCards,
 };
 
 const CARD_INDICES: readonly CardIndex[] = [0, 1, 2, 3, 4];
@@ -78,24 +77,29 @@ const nextRotation: Record<Rotation, Rotation> = {
 };
 
 export function deal(language: Language, playerCount: number): PlayerDeal[] {
-  const words = shuffle(wordsByLanguage[language]);
-  const requiredWordCount = playerCount * CARD_COUNT * WORDS_PER_CARD;
+  const deck = shuffle(cardsByLanguage[language]);
+  const requiredCardCount = playerCount * CARD_COUNT;
 
-  if (requiredWordCount > words.length) {
+  if (requiredCardCount > deck.length) {
     throw new Error(
-      `The ${language} word list has ${words.length} words, but ${playerCount} players need ${requiredWordCount}.`,
+      `The ${language} deck has ${deck.length} cards, but ${playerCount} players need ${requiredCardCount}.`,
     );
   }
 
   const deals: PlayerDeal[] = [];
   for (let playerIndex = 0; playerIndex < playerCount; playerIndex++) {
-    const offset = playerIndex * CARD_COUNT * WORDS_PER_CARD;
-    const playerWords = words.slice(
-      offset,
-      offset + CARD_COUNT * WORDS_PER_CARD,
-    );
+    const offset = playerIndex * CARD_COUNT;
+    const playerCards = deck
+      .slice(offset, offset + CARD_COUNT)
+      .map(turnDeckCard);
     deals.push({
-      cards: createCards(playerWords),
+      cards: [
+        playerCards[0],
+        playerCards[1],
+        playerCards[2],
+        playerCards[3],
+        playerCards[4],
+      ],
       guess: createInitialGuess(),
     });
   }
@@ -317,23 +321,14 @@ function copyHolders(holders: Guess["holders"]): Guess["holders"] {
   return [holders[0], holders[1], holders[2], holders[3], holders[4]];
 }
 
-function createCards(words: readonly string[]): Cards {
+// The deck always lists the alphabetically first word on top, so every card would share the same shape of answer. A random cyclic turn of the four words hides that while keeping their order around the card.
+function turnDeckCard(card: Card): Card {
+  const offset = Math.floor(Math.random() * card.length);
   return [
-    createCard(words, 0),
-    createCard(words, 1),
-    createCard(words, 2),
-    createCard(words, 3),
-    createCard(words, 4),
-  ];
-}
-
-function createCard(words: readonly string[], cardIndex: CardIndex): Card {
-  const offset = cardIndex * WORDS_PER_CARD;
-  return [
-    words[offset],
-    words[offset + 1],
-    words[offset + 2],
-    words[offset + 3],
+    card[offset],
+    card[(offset + 1) % card.length],
+    card[(offset + 2) % card.length],
+    card[(offset + 3) % card.length],
   ];
 }
 
