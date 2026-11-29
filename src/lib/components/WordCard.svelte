@@ -26,6 +26,7 @@
     /** The edges that face away from the clover and carry the words being clued. */
     outerEdges?: readonly CardEdge[];
     showTick?: boolean;
+    showCross?: boolean;
     /** The screen's rotation around the card, so the hard shadow can stay at the screen's bottom right. */
     shadowRotation?: number;
     /** Turns the card into a drag source. Leaving it out keeps the card read only. */
@@ -49,6 +50,7 @@
     nameTag,
     holderColourIndex,
     showTick = false,
+    showCross = false,
     shadowRotation = 0,
     onpointerdown,
     dragging = false,
@@ -136,8 +138,13 @@
       <div class="name-tag" style:background={tagColour}>{nameTag}</div>
     {/if}
 
-    {#if showTick}
-      <div class="tick" aria-hidden="true">
+    {#if showTick || showCross}
+      <div
+        class="mark"
+        class:tick={showTick}
+        class:cross={showCross}
+        aria-hidden="true"
+      >
         <svg
           viewBox="0 0 24 24"
           fill="none"
@@ -146,7 +153,11 @@
           stroke-linecap="round"
           stroke-linejoin="round"
         >
-          <path d="M4 12.5l5.5 5.5L20 6.5"></path>
+          {#if showCross}
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          {:else}
+            <path d="M4 12.5l5.5 5.5L20 6.5"></path>
+          {/if}
         </svg>
       </div>
     {/if}
@@ -259,7 +270,7 @@
     white-space: nowrap;
   }
 
-  .tick {
+  .mark {
     position: absolute;
     top: calc(var(--word-card-font-size, 12px) * -9 / 12);
     right: calc(var(--word-card-font-size, 12px) * -9 / 12);
@@ -268,12 +279,19 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    background: var(--colour-success);
     border: 2px solid var(--colour-ink);
     border-radius: 50%;
   }
 
-  .tick svg {
+  .mark.tick {
+    background: var(--colour-success);
+  }
+
+  .mark.cross {
+    background: var(--colour-danger);
+  }
+
+  .mark svg {
     width: calc(var(--word-card-font-size, 12px) * 14 / 12);
     height: calc(var(--word-card-font-size, 12px) * 14 / 12);
   }

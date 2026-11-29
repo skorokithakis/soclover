@@ -341,7 +341,8 @@ async function writePlayerRecord(
     });
 }
 
-function applyServerPlayer(record: PlayerRecord): void {
+function applyServerPlayer(incoming: PlayerRecord): void {
+  const record = withGuessDefaults(incoming);
   // A write can finish after a leave or a new room starts, and that record must not join the new state.
   if (activeRoomId === null || record.game !== activeRoomId) {
     return;
@@ -485,7 +486,18 @@ async function listPlayers(
       headers: { "X-Room-Id": gameId },
       requestKey,
     });
-  return sortPlayers(players);
+  return sortPlayers(players.map(withGuessDefaults));
+}
+
+// PocketBase stores guess as JSON and hands back whatever was written. A game that was in progress before wrong slots existed has no wrong list, and every move that clears a cross would fail on it, so the list is filled in as the record arrives.
+function withGuessDefaults(player: PlayerRecord): PlayerRecord {
+  if (player.guess === null) {
+    return player;
+  }
+  return {
+    ...player,
+    guess: { ...player.guess, wrong: player.guess.wrong ?? [] },
+  };
 }
 
 async function startSync(): Promise<void> {

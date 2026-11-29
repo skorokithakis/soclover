@@ -20,6 +20,7 @@
   } from "../components/WordCard.svelte";
   import { room, type GuessState } from "../room.svelte";
   import {
+    check,
     FIRST_CHECK_SCORE,
     SLOT_COUNT,
     type Card,
@@ -61,6 +62,8 @@
 
   let drag = $state<DragState | null>(null);
   let busy = $state(false);
+  // The toggle is per phone and belongs to one clover. Keeping the id it was turned on for means the next clover shows the team's guess again without an effect that could run a frame late.
+  let answerForCloverId = $state<string | null>(null);
 
   const roundPlayers = $derived(room.roundPlayers);
   const authorIndex = $derived(room.game?.current_index ?? 0);
@@ -74,6 +77,16 @@
   const done = $derived(guessState === "done");
   const secondTry = $derived(guessState === "second");
   const fixedSlots = $derived(guess?.fixed ?? []);
+  const wrongSlots = $derived(guess?.wrong ?? []);
+  const showingAnswer = $derived(done && answerForCloverId === author?.id);
+  // The done state shows the final placement, which may have changed since the first check, so its marks are recomputed instead of read from fixed and wrong.
+  const checkedSlots = $derived(done && guess !== null ? check(guess) : []);
+  const tickSlots = $derived(done ? checkedSlots : fixedSlots);
+  const crossSlots = $derived(
+    done
+      ? SLOT_INDICES.filter((slotIndex) => !checkedSlots.includes(slotIndex))
+      : wrongSlots,
+  );
   const filledCount = $derived(
     guess === null
       ? 0
@@ -117,19 +130,17 @@
 
   const secondTryMessage = $derived.by(() => {
     if (correctCount === 0) {
-      return "No card is correct. Try again. You get 1 point for each correct card.";
+      return "No card is correct. Move or turn the cards, then check again. You get 1 point for each correct card.";
     }
     if (correctCount === 1) {
-      return "1 card is correct and stays. You get 1 point for each correct card.";
+      return "1 card is correct and stays. Move or turn the wrong ones, then check again. You get 1 point for each correct card.";
     }
-    return `${correctCount} cards are correct and stay. You get 1 point for each correct card.`;
+    return `${correctCount} cards are correct and stay. Move or turn the wrong ones, then check again. You get 1 point for each correct card.`;
   });
 
   const poolLabel = $derived.by(() => {
     if (secondTry) {
-      return guess?.pool.length === 1
-        ? "One card stays out. Tap a card on the board to turn it."
-        : "Tap a card on the board to turn it.";
+      return "Tap a card to turn it, or drag it to another slot.";
     }
     return "Cards: drag to a slot, tap to turn";
   });
@@ -347,6 +358,10 @@
     }
   }
 
+  function toggleAnswer(): void {
+    answerForCloverId = showingAnswer ? null : (author?.id ?? null);
+  }
+
   // A gesture can become stale without another pointer event, for example when the next clover arrives through the subscription. Clearing it here also removes the card that follows the finger.
   $effect(() => {
     const currentAuthorId = author?.id ?? "";
@@ -407,23 +422,25 @@
     <CloverBoard>
       {#snippet slots()}
         {#each SLOT_INDICES as slotIndex (slotIndex)}
-          {@const cardIndex = done
-            ? slotIndex
-            : (guess?.slots[slotIndex] ?? null)}
+          {@const cardIndex =
+            done && showingAnswer
+              ? slotIndex
+              : (guess?.slots[slotIndex] ?? null)}
           {@const card =
             cards === null || cardIndex === null ? null : cards[cardIndex]}
           {@const turn =
-            done || cardIndex === null || guess === null
+            (done && showingAnswer) || cardIndex === null || guess === null
               ? 0
               : guess.rotations[cardIndex]}
           <CardSlot
             {slotIndex}
             words={card === null ? null : wordsForCard(card)}
             {turn}
-            outerEdges={done
+            outerEdges={showingAnswer
               ? OUTER_EDGES_BY_SLOT[slotIndex]
               : edgesForSlot(slotIndex, turn)}
-            showTick={!done && fixedSlots.includes(slotIndex)}
+            showTick={!showingAnswer && tickSlots.includes(slotIndex)}
+            showCross={!showingAnswer && crossSlots.includes(slotIndex)}
             holder={cardIndex === null
               ? undefined
               : (holderFor(cardIndex) ?? undefined)}
@@ -466,6 +483,14 @@
       {/snippet}
     </CloverBoard>
   </div>
+
+  {#if done}
+    <div class="toggle-row">
+      <Button variant="secondary" size="compact" onclick={toggleAnswer}>
+        {showingAnswer ? "Show our guess" : "Show answer"}
+      </Button>
+    </div>
+  {/if}
 
   {#if !done && !authorIsLocal}
     <div class="pool-section">
@@ -565,6 +590,11 @@
   }
 
   .board-row {
+    display: flex;
+    justify-content: center;
+  }
+
+  .toggle-row {
     display: flex;
     justify-content: center;
   }

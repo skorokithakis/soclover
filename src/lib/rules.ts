@@ -43,6 +43,8 @@ export interface Guess {
   rotations: [Rotation, Rotation, Rotation, Rotation, Rotation];
   // Slots that were correct on the first check. They stay in place for the second check, so the screen must not move them.
   fixed: SlotIndex[];
+  // Slots that the first check marked wrong. Their cards stay in place so the team can see what missed, and any move or turn that touches the slot removes the mark.
+  wrong: SlotIndex[];
   // The player holding each card at this moment, indexed by card index. Null means nobody holds it.
   holders: [
     PlayerId | null,
@@ -124,7 +126,7 @@ export function rotateCardClockwise(rotation: Rotation): Rotation {
   return nextRotation[rotation];
 }
 
-// A card can come from the pool or from another slot. A full target slot hands its card to the source: back to the pool, or into the slot that the moved card left. Fixed slots never take part, because the first check has already locked them.
+// A card can come from the pool or from another slot. A full target slot hands its card to the source: back to the pool, or into the slot that the moved card left. Fixed slots never take part, because the first check has already locked them. The move also discards any cross on the slots it touches, because the cross described the card that was there before.
 export function placeCard(
   guess: Guess,
   cardIndex: CardIndex,
@@ -168,6 +170,10 @@ export function placeCard(
     ...guess,
     slots,
     pool,
+    wrong: clearWrongSlots(
+      guess.wrong,
+      sourceSlot === null ? [slotIndex] : [slotIndex, sourceSlot],
+    ),
     holders: clearHolders(guess.holders, clearedIndices),
   };
 }
@@ -194,6 +200,10 @@ export function returnCardToPool(guess: Guess, cardIndex: CardIndex): Guess {
     ...guess,
     slots,
     pool,
+    wrong:
+      sourceSlot === null
+        ? guess.wrong
+        : clearWrongSlots(guess.wrong, [sourceSlot]),
     holders: clearHolders(guess.holders, [cardIndex]),
   };
 }
@@ -215,6 +225,10 @@ export function turnCard(guess: Guess, cardIndex: CardIndex): Guess {
   return {
     ...guess,
     rotations,
+    wrong:
+      sourceSlot === null
+        ? guess.wrong
+        : clearWrongSlots(guess.wrong, [sourceSlot]),
     holders: clearHolders(guess.holders, [cardIndex]),
   };
 }
@@ -234,32 +248,15 @@ export function releaseAllHolders(guess: Guess): Guess {
   return { ...guess, holders: [null, null, null, null, null] };
 }
 
-// The first check locks the cards that are already right and sends the rest back to the pool with their current rotation, so the team can turn them again on the second try. Ticks belong to slots, which is why only the fixed list changes beyond the cards that move.
+// The first check locks the cards that are already right and marks the rest as wrong, leaving every card where it is so the team can see what missed and decide what to change. Ticks and crosses belong to slots, which is why only the fixed and wrong lists change.
 export function applyFirstCheck(guess: Guess): Guess {
   const fixed = check(guess);
   const fixedSlots = new Set(fixed);
-  const slots = copySlots(guess.slots);
-  const pool = [...guess.pool];
-
-  for (const slotIndex of SLOT_INDICES) {
-    if (fixedSlots.has(slotIndex)) {
-      continue;
-    }
-    const cardIndex = slots[slotIndex];
-    if (cardIndex === null) {
-      continue;
-    }
-    slots[slotIndex] = null;
-    if (!pool.includes(cardIndex)) {
-      pool.push(cardIndex);
-    }
-  }
 
   return {
     ...guess,
-    slots,
-    pool,
     fixed: [...fixed],
+    wrong: SLOT_INDICES.filter((slotIndex) => !fixedSlots.has(slotIndex)),
     holders: [null, null, null, null, null],
   };
 }
@@ -287,6 +284,14 @@ function clearCardHolders(guess: Guess, cardIndices: CardIndex[]): Guess {
     ...guess,
     holders: clearHolders(guess.holders, cardIndices),
   };
+}
+
+// A cross belongs to the slot and to the card that was in it at the check, so any action that moves or turns that card makes the mark stale.
+function clearWrongSlots(
+  wrong: SlotIndex[],
+  slots: readonly SlotIndex[],
+): SlotIndex[] {
+  return wrong.filter((slotIndex) => !slots.includes(slotIndex));
 }
 
 function clearHolders(
@@ -345,6 +350,7 @@ function createInitialGuess(): Guess {
       rotations[4],
     ],
     fixed: [],
+    wrong: [],
     holders: [null, null, null, null, null],
   };
 }

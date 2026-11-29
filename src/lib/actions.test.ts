@@ -77,6 +77,7 @@ function createGuess(
     rotations,
     pool,
     fixed: [],
+    wrong: [],
     holders: [null, null, null, null, null],
   };
 }
@@ -291,8 +292,9 @@ describe("checkGuess", () => {
     expect(change.guess_state).toBe("second");
     expect(change.score).toBe(0);
     expect(change.guess.fixed).toEqual([0]);
-    expect(change.guess.slots).toEqual([0, null, null, null]);
-    expect(change.guess.pool).toEqual([1, 2, 3, 4]);
+    expect(change.guess.wrong).toEqual([1, 2, 3]);
+    expect(change.guess.slots).toEqual([0, 2, 3, 4]);
+    expect(change.guess.pool).toEqual([1]);
   });
 
   it("scores one point per correct card on the second check", async () => {

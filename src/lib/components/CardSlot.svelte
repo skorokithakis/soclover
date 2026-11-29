@@ -13,6 +13,7 @@
     turn?: Rotation;
     outerEdges?: readonly CardEdge[];
     showTick?: boolean;
+    showCross?: boolean;
     holder?: Holder;
     dragging?: boolean;
     /** Fixed slots stay out of the drop targets, because the first check has locked them. */
@@ -26,6 +27,7 @@
     turn = 0,
     outerEdges = ["top", "right", "bottom", "left"],
     showTick = false,
+    showCross = false,
     holder,
     dragging = false,
     dropTarget = false,
@@ -48,6 +50,7 @@
       {turn}
       {outerEdges}
       {showTick}
+      {showCross}
       {dragging}
       {onpointerdown}
       {...holderProps}
