@@ -510,7 +510,7 @@ async function reloadRoom(): Promise<void> {
   while (true) {
     const eventVersionAtStart = realtimeEventVersion;
     const writeVersionAtStart = writeResponseVersion;
-    // The game and the players are separate records with no shared snapshot. Reading the game before and after the players rejects a player list taken before a deal or a phase change, which would otherwise mix two moments of the room. The second read is the one that is applied. A stream of changes can keep this loop going, but events keep the screen live in the meantime.
+    // The game and the players are separate records with no shared snapshot. Reading the game before and after the players rejects a player list taken before a deal or a phase change, which would otherwise mix two moments of the room. The phase and the index are compared as well as the timestamp, because the timestamp has millisecond precision and two writes can share one value. The second read is the one that is applied. A stream of changes can keep this loop going, but events keep the screen live in the meantime.
     const gameBefore = await pb
       .collection<GameRecord>("soclover_games")
       .getOne(gameId, { requestKey: null });
@@ -527,7 +527,9 @@ async function reloadRoom(): Promise<void> {
     if (
       eventVersionAtStart !== realtimeEventVersion ||
       writeVersionAtStart !== writeResponseVersion ||
-      gameBefore.updated !== gameAfter.updated
+      gameBefore.updated !== gameAfter.updated ||
+      gameBefore.phase !== gameAfter.phase ||
+      gameBefore.current_index !== gameAfter.current_index
     ) {
       continue;
     }
