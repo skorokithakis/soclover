@@ -1,16 +1,19 @@
-<script lang="ts">
-  import CloverMark from "./CloverMark.svelte";
-  import { colourForPlayerIndex } from "./playerColours";
+<script module lang="ts">
+  export type CardEdge = "top" | "right" | "bottom" | "left";
 
-  type CardEdge = "top" | "right" | "bottom" | "left";
-  type CardTurn = 0 | 90 | 180 | 270;
-
-  interface CardWords {
+  export interface CardWords {
     top: string;
     right: string;
     bottom: string;
     left: string;
   }
+</script>
+
+<script lang="ts">
+  import CloverMark from "./CloverMark.svelte";
+  import { colourForPlayerIndex } from "./playerColours";
+
+  type CardTurn = 0 | 90 | 180 | 270;
 
   interface BaseProps {
     words: CardWords;
@@ -21,8 +24,13 @@
     /** Explicit size in pixels; otherwise the card takes its container's size. */
     size?: number;
     /** The edges that face away from the clover and carry the words being clued. */
-    outerEdges?: CardEdge[];
+    outerEdges?: readonly CardEdge[];
     showTick?: boolean;
+    /** The screen's rotation around the card, so the hard shadow can stay at the screen's bottom right. */
+    shadowRotation?: number;
+    /** Turns the card into a drag source. Leaving it out keeps the card read only. */
+    onpointerdown?: (event: PointerEvent) => void;
+    dragging?: boolean;
   }
 
   // A tag always needs its holder's colour index, so the two cannot be supplied separately by mistake.
@@ -41,6 +49,9 @@
     nameTag,
     holderColourIndex,
     showTick = false,
+    shadowRotation = 0,
+    onpointerdown,
+    dragging = false,
   }: Props = $props();
 
   // The edge order follows a clockwise walk around the card so each word reads outwards.
@@ -61,6 +72,16 @@
       ? undefined
       : colourForPlayerIndex(holderColourIndex),
   );
+  const interactive = $derived(onpointerdown !== undefined);
+
+  // A box-shadow offset rotates with its element. Multiplying the 3px offset by the inverse of the screen rotation keeps the shadow pointing down and right after the board or the card turns.
+  const shadowRadians = $derived((shadowRotation * Math.PI) / 180);
+  const shadowOffsetX = $derived(
+    Math.cos(shadowRadians) + Math.sin(shadowRadians),
+  );
+  const shadowOffsetY = $derived(
+    Math.cos(shadowRadians) - Math.sin(shadowRadians),
+  );
 
   let animatedTurn = $state(0);
   let previousTurn: CardTurn = 0;
@@ -77,49 +98,60 @@
   });
 </script>
 
-<div
+<svelte:element
+  this={interactive ? "button" : "div"}
+  type={interactive ? "button" : undefined}
+  role={interactive ? "button" : undefined}
   class="word-card"
+  class:interactive
+  class:dragging
   style:--word-card-size={cardSize}
   style:--word-card-font-size={cardFontSize}
-  style:transform={`rotate(${animatedTurn + tilt}deg)`}
+  style:--card-shadow-x={shadowOffsetX}
+  style:--card-shadow-y={shadowOffsetY}
+  {onpointerdown}
 >
-  {#each edges as edge (edge.name)}
-    <div
-      class="edge"
-      class:outer={outerEdges.includes(edge.name)}
-      class:long={Array.from(words[edge.name]).length > 8}
-      style:transform={`rotate(${edge.rotation}deg)`}
-    >
-      {words[edge.name]}
-    </div>
-  {/each}
+  <div class="face" style:transform={`rotate(${tilt}deg)`}>
+    <div class="turn" style:transform={`rotate(${animatedTurn}deg)`}>
+      {#each edges as edge (edge.name)}
+        <div
+          class="edge"
+          class:outer={outerEdges.includes(edge.name)}
+          class:long={Array.from(words[edge.name]).length > 8}
+          style:transform={`rotate(${edge.rotation}deg)`}
+        >
+          {words[edge.name]}
+        </div>
+      {/each}
 
-  <div class="clover">
-    <CloverMark
-      size="calc(var(--word-card-font-size, 12px) * 20 / 12)"
-      colour="var(--colour-clover)"
-    />
+      <div class="clover">
+        <CloverMark
+          size="calc(var(--word-card-font-size, 12px) * 20 / 12)"
+          colour="var(--colour-clover)"
+        />
+      </div>
+    </div>
+
+    {#if nameTag}
+      <div class="name-tag" style:background={tagColour}>{nameTag}</div>
+    {/if}
+
+    {#if showTick}
+      <div class="tick" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="var(--colour-white)"
+          stroke-width="4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M4 12.5l5.5 5.5L20 6.5"></path>
+        </svg>
+      </div>
+    {/if}
   </div>
-
-  {#if nameTag}
-    <div class="name-tag" style:background={tagColour}>{nameTag}</div>
-  {/if}
-
-  {#if showTick}
-    <div class="tick" aria-hidden="true">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="var(--colour-white)"
-        stroke-width="4"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M4 12.5l5.5 5.5L20 6.5"></path>
-      </svg>
-    </div>
-  {/if}
-</div>
+</svelte:element>
 
 <style>
   .word-card {
@@ -127,16 +159,52 @@
     flex: none;
     width: var(--word-card-size, 118px);
     height: var(--word-card-size, 118px);
+    padding: 0;
+    border: 0;
+    border-radius: calc(var(--word-card-font-size, 12px) * 14 / 12);
+    overflow: visible;
+    background: transparent;
+    box-shadow: calc(
+        var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-x, 1)
+      )
+      calc(var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-y, 1))
+      0 var(--colour-ink);
+    color: inherit;
+    font: inherit;
+  }
+
+  .word-card.interactive {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .word-card.interactive:active {
+    cursor: grabbing;
+  }
+
+  .word-card.dragging {
+    visibility: hidden;
+  }
+
+  .face {
+    position: absolute;
+    inset: 0;
     background: var(--colour-surface);
     border: 2px solid var(--colour-ink);
-    border-radius: calc(var(--word-card-font-size, 12px) * 14 / 12);
-    box-shadow: calc(var(--word-card-font-size, 12px) * 3 / 12)
-      calc(var(--word-card-font-size, 12px) * 3 / 12) 0 var(--colour-ink);
+    border-radius: inherit;
+    transition: transform 250ms ease;
+  }
+
+  .turn {
+    position: absolute;
+    inset: 0;
     transition: transform 250ms ease;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .word-card {
+    .face,
+    .turn {
       transition: none;
     }
   }

@@ -5,6 +5,7 @@ import PocketBase, {
   type UnsubscribeFunc,
 } from "pocketbase";
 import { pocketBaseUrl } from "./config";
+import { PlayerWriteQueue } from "./playerWrites";
 import type { Cards, Clues, Guess, Language } from "./rules";
 
 export type GamePhase = "lobby" | "clues" | "guess" | "results";
@@ -125,6 +126,15 @@ let unsubscribeConnect: UnsubscribeFunc | null = null;
 let unsubscribeGame: UnsubscribeFunc | null = null;
 let unsubscribePlayers: UnsubscribeFunc | null = null;
 
+// One ordered write queue per player record. The local preview is already on screen, so a queue keeps this client's absolute writes from overtaking each other.
+const playerWriteQueues = new Map<
+  string,
+  PlayerWriteQueue<PlayerUpdate, PlayerRecord>
+>();
+
+// A counter per record lets a post-drain read notice that a preview or a realtime event supplied newer state while the read was in flight.
+const playerStateVersions = new Map<string, number>();
+
 export async function createRoom(
   name: string,
   language: Language,
@@ -198,37 +208,143 @@ export async function leaveRoom(): Promise<void> {
 
 export async function updateGame(change: GameUpdate): Promise<GameRecord> {
   const game = requireGame();
+  // The game changes on its own only as full target states, so overlapping writes agree. PocketBase would otherwise cancel an earlier write that is still in flight, which turns a harmless race into a failed action.
   const updated = await pb
     .collection<GameRecord>("soclover_games")
-    .update(game.id, change);
+    .update(game.id, change, { requestKey: null });
   room.game = updated;
   return updated;
 }
 
-export async function updatePlayer(
+// The preview is applied before the request, so a tap or a drop never waits for the network. The queue below then keeps this client's writes in order while the preview stays ahead.
+export function updatePlayer(
+  playerId: string,
+  change: PlayerUpdate,
+): Promise<PlayerRecord> {
+  previewPlayerUpdate(playerId, change);
+  return getPlayerWriteQueue(playerId).enqueue(change);
+}
+
+// Phase changes must not overtake the player writes that justify them, or a failed lock or check would already have moved the room on.
+export function hasPendingPlayerWrites(playerId?: string): boolean {
+  if (playerId !== undefined) {
+    return playerWriteQueues.get(playerId)?.busy ?? false;
+  }
+  for (const queue of playerWriteQueues.values()) {
+    if (queue.busy) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function previewPlayerUpdate(playerId: string, change: PlayerUpdate): void {
+  bumpPlayerStateVersion(playerId);
+  room.players = room.players.map((player) =>
+    player.id === playerId
+      ? { ...player, ...change, updated: new Date().toISOString() }
+      : player,
+  );
+}
+
+function getPlayerWriteQueue(
+  playerId: string,
+): PlayerWriteQueue<PlayerUpdate, PlayerRecord> {
+  const existing = playerWriteQueues.get(playerId);
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const queue = new PlayerWriteQueue<PlayerUpdate, PlayerRecord>({
+    write: (change) => writePlayerRecord(playerId, change),
+    apply: applyServerPlayer,
+    onDrain: ({ skippedEvent, error }) => {
+      // A failed write leaves the preview ahead of the server. A skipped event means another player changed the record while the queue was busy. Both cases need one read of the stored record.
+      if (error !== null || skippedEvent) {
+        void refreshPlayerAfterWrites(playerId);
+      }
+    },
+  });
+  playerWriteQueues.set(playerId, queue);
+  return queue;
+}
+
+async function writePlayerRecord(
   playerId: string,
   change: PlayerUpdate,
 ): Promise<PlayerRecord> {
   const game = requireGame();
-  const updated = await pb
+  // The queue already orders this client's writes, and two players may act at the same moment. Last write wins, so the SDK must not cancel the earlier request of the same record.
+  return pb
     .collection<PlayerRecord>("soclover_players")
-    .update(playerId, change, { headers: { "X-Room-Id": game.id } });
+    .update(playerId, change, {
+      headers: { "X-Room-Id": game.id },
+      requestKey: null,
+    });
+}
 
+function applyServerPlayer(record: PlayerRecord): void {
+  // A write can finish after a leave or a new room starts, and that record must not join the new state.
+  if (activeRoomId === null || record.game !== activeRoomId) {
+    return;
+  }
+
+  bumpPlayerStateVersion(record.id);
   const isKnownPlayer = room.players.some(
-    (candidate) => candidate.id === playerId,
+    (candidate) => candidate.id === record.id,
   );
   const players = isKnownPlayer
     ? room.players.map((candidate) =>
-        candidate.id === playerId ? updated : candidate,
+        candidate.id === record.id ? record : candidate,
       )
-    : [...room.players, updated];
+    : [...room.players, record];
   room.players = sortPlayers(players);
 
-  if (updated.id === room.playerId) {
-    saveName(updated.name);
+  if (record.id === room.playerId) {
+    saveName(record.name);
+  }
+}
+
+async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
+  const queue = playerWriteQueues.get(playerId);
+  if (queue?.busy === true) {
+    // A new local change has taken over the record. Its own drain will read the server again.
+    queue.markEventSkipped();
+    return;
   }
 
-  return updated;
+  const version = playerStateVersions.get(playerId) ?? 0;
+  try {
+    const game = requireGame();
+    const record = await pb
+      .collection<PlayerRecord>("soclover_players")
+      .getOne(playerId, {
+        headers: { "X-Room-Id": game.id },
+        requestKey: null,
+      });
+
+    const currentQueue = playerWriteQueues.get(playerId);
+    if (
+      (playerStateVersions.get(playerId) ?? 0) !== version ||
+      currentQueue?.busy === true
+    ) {
+      if (currentQueue?.busy === true) {
+        currentQueue.markEventSkipped();
+      }
+      return;
+    }
+
+    applyServerPlayer(record);
+  } catch {
+    // The write error already reached the caller that could act on it. This background read has no caller, so a later realtime event or reload tries again.
+  }
+}
+
+function bumpPlayerStateVersion(playerId: string): void {
+  playerStateVersions.set(
+    playerId,
+    (playerStateVersions.get(playerId) ?? 0) + 1,
+  );
 }
 
 export function getStoredName(): string {
@@ -253,6 +369,8 @@ async function resetSession(): Promise<void> {
   sessionVersion++;
   await stopSync();
   activeRoomId = null;
+  playerWriteQueues.clear();
+  playerStateVersions.clear();
   room.game = null;
   room.players = [];
   room.playerId = null;
@@ -368,15 +486,34 @@ async function reloadRoom(): Promise<void> {
     }
 
     room.game = game;
-    room.players = players;
+    room.players = mergeServerPlayers(players);
     return;
   }
+}
+
+function mergeServerPlayers(players: PlayerRecord[]): PlayerRecord[] {
+  return players.map((serverPlayer) => {
+    const queue = playerWriteQueues.get(serverPlayer.id);
+    if (queue?.busy === true) {
+      // A snapshot read while a local write is queued is already older than the preview, so keep the preview and read the record again once the queue drains.
+      queue.markEventSkipped();
+      return (
+        room.players.find((candidate) => candidate.id === serverPlayer.id) ??
+        serverPlayer
+      );
+    }
+
+    bumpPlayerStateVersion(serverPlayer.id);
+    return serverPlayer;
+  });
 }
 
 function applyPlayerEvent(event: RecordSubscription<PlayerRecord>): void {
   realtimeEventVersion++;
 
   if (event.action === "delete") {
+    playerWriteQueues.delete(event.record.id);
+    playerStateVersions.delete(event.record.id);
     room.players = room.players.filter(
       (candidate) => candidate.id !== event.record.id,
     );
@@ -386,10 +523,14 @@ function applyPlayerEvent(event: RecordSubscription<PlayerRecord>): void {
     return;
   }
 
-  const otherPlayers = room.players.filter(
-    (candidate) => candidate.id !== event.record.id,
-  );
-  room.players = sortPlayers([...otherPlayers, event.record]);
+  const queue = playerWriteQueues.get(event.record.id);
+  if (queue?.busy === true) {
+    // This event describes an older state than the local preview, and replaying it would make a turning card step back.
+    queue.markEventSkipped();
+    return;
+  }
+
+  applyServerPlayer(event.record);
 }
 
 async function restoreStoredRoom(): Promise<void> {

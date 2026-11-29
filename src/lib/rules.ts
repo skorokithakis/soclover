@@ -132,6 +132,141 @@ export function rotateCardClockwise(rotation: Rotation): Rotation {
   return nextRotation[rotation];
 }
 
+// A card can come from the pool or from another slot. A full target slot hands its card to the source: back to the pool, or into the slot that the moved card left. Fixed slots never take part, because the first check has already locked them.
+export function placeCard(
+  guess: Guess,
+  cardIndex: CardIndex,
+  slotIndex: SlotIndex,
+): Guess {
+  if (guess.fixed.includes(slotIndex)) {
+    return guess;
+  }
+
+  const sourceSlot = findCardSlot(guess, cardIndex);
+  if (sourceSlot !== null && guess.fixed.includes(sourceSlot)) {
+    return guess;
+  }
+  if (sourceSlot === null && !guess.pool.includes(cardIndex)) {
+    return guess;
+  }
+
+  if (sourceSlot === slotIndex) {
+    return clearCardHolders(guess, [cardIndex]);
+  }
+
+  const slots = copySlots(guess.slots);
+  const pool = guess.pool.filter((candidate) => candidate !== cardIndex);
+  const displaced = slots[slotIndex];
+
+  slots[slotIndex] = cardIndex;
+  if (sourceSlot !== null) {
+    slots[sourceSlot] = null;
+  }
+  if (displaced !== null) {
+    if (sourceSlot !== null) {
+      slots[sourceSlot] = displaced;
+    } else {
+      pool.push(displaced);
+    }
+  }
+
+  const clearedIndices: CardIndex[] =
+    displaced === null ? [cardIndex] : [cardIndex, displaced];
+  return {
+    ...guess,
+    slots,
+    pool,
+    holders: clearHolders(guess.holders, clearedIndices),
+  };
+}
+
+// Returning a card that is already in the pool only clears its holder, so a drop on the pool still ends the hold.
+export function returnCardToPool(guess: Guess, cardIndex: CardIndex): Guess {
+  const sourceSlot = findCardSlot(guess, cardIndex);
+  const inPool = guess.pool.includes(cardIndex);
+
+  if (sourceSlot === null && !inPool) {
+    return guess;
+  }
+  if (sourceSlot !== null && guess.fixed.includes(sourceSlot)) {
+    return guess;
+  }
+
+  const slots = copySlots(guess.slots);
+  if (sourceSlot !== null) {
+    slots[sourceSlot] = null;
+  }
+  const pool = inPool ? guess.pool : [...guess.pool, cardIndex];
+
+  return {
+    ...guess,
+    slots,
+    pool,
+    holders: clearHolders(guess.holders, [cardIndex]),
+  };
+}
+
+export function turnCard(guess: Guess, cardIndex: CardIndex): Guess {
+  const sourceSlot = findCardSlot(guess, cardIndex);
+  const inPool = guess.pool.includes(cardIndex);
+
+  if (sourceSlot === null && !inPool) {
+    return guess;
+  }
+  if (sourceSlot !== null && guess.fixed.includes(sourceSlot)) {
+    return guess;
+  }
+
+  const rotations = copyRotations(guess.rotations);
+  rotations[cardIndex] = rotateCardClockwise(rotations[cardIndex]);
+
+  return {
+    ...guess,
+    rotations,
+    holders: clearHolders(guess.holders, [cardIndex]),
+  };
+}
+
+export function setCardHolder(
+  guess: Guess,
+  cardIndex: CardIndex,
+  holder: PlayerId | null,
+): Guess {
+  const holders = copyHolders(guess.holders);
+  holders[cardIndex] = holder;
+  return { ...guess, holders };
+}
+
+// The first check locks the cards that are already right and sends the rest back to the pool with their current rotation, so the team can turn them again on the second try. Ticks belong to slots, which is why only the fixed list changes beyond the cards that move.
+export function applyFirstCheck(guess: Guess): Guess {
+  const fixed = check(guess);
+  const fixedSlots = new Set(fixed);
+  const slots = copySlots(guess.slots);
+  const pool = [...guess.pool];
+
+  for (const slotIndex of SLOT_INDICES) {
+    if (fixedSlots.has(slotIndex)) {
+      continue;
+    }
+    const cardIndex = slots[slotIndex];
+    if (cardIndex === null) {
+      continue;
+    }
+    slots[slotIndex] = null;
+    if (!pool.includes(cardIndex)) {
+      pool.push(cardIndex);
+    }
+  }
+
+  return {
+    ...guess,
+    slots,
+    pool,
+    fixed: [...fixed],
+    holders: [null, null, null, null, null],
+  };
+}
+
 // The clue writer reads the answer cards, so this always uses the answer orientation. It returns the two words each leaf faces, in leaf order.
 export function leafWords(cards: Cards): Leaves {
   const [topLeft, topRight, bottomLeft, bottomRight] = cards;
@@ -150,6 +285,45 @@ export function trimClues(clues: Clues): Clues {
 
 export function countFilledClues(clues: Clues): number {
   return trimClues(clues).filter((clue) => clue !== "").length;
+}
+
+function findCardSlot(guess: Guess, cardIndex: CardIndex): SlotIndex | null {
+  for (const slotIndex of SLOT_INDICES) {
+    if (guess.slots[slotIndex] === cardIndex) {
+      return slotIndex;
+    }
+  }
+  return null;
+}
+
+function clearCardHolders(guess: Guess, cardIndices: CardIndex[]): Guess {
+  return {
+    ...guess,
+    holders: clearHolders(guess.holders, cardIndices),
+  };
+}
+
+function clearHolders(
+  holders: Guess["holders"],
+  cardIndices: CardIndex[],
+): Guess["holders"] {
+  const next = copyHolders(holders);
+  for (const cardIndex of cardIndices) {
+    next[cardIndex] = null;
+  }
+  return next;
+}
+
+function copySlots(slots: Guess["slots"]): Guess["slots"] {
+  return [slots[0], slots[1], slots[2], slots[3]];
+}
+
+function copyRotations(rotations: Guess["rotations"]): Guess["rotations"] {
+  return [rotations[0], rotations[1], rotations[2], rotations[3], rotations[4]];
+}
+
+function copyHolders(holders: Guess["holders"]): Guess["holders"] {
+  return [holders[0], holders[1], holders[2], holders[3], holders[4]];
 }
 
 function createCards(words: readonly string[]): Cards {

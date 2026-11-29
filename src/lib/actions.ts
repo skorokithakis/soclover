@@ -1,13 +1,31 @@
 // Game actions live here as plain functions so that screens only start an action and later tickets can reuse it. Nothing in this file touches Svelte.
 import {
+  hasPendingPlayerWrites,
   room,
   updateGame,
   updatePlayer,
   type PlayerRecord,
 } from "./room.svelte";
-import { deal, trimClues, type Clues } from "./rules";
+import {
+  applyFirstCheck,
+  check,
+  deal,
+  placeCard,
+  returnCardToPool,
+  scoreCheck,
+  setCardHolder,
+  SLOT_COUNT,
+  trimClues,
+  turnCard,
+  type CardIndex,
+  type Clues,
+  type Guess,
+  type SlotIndex,
+} from "./rules";
 
 export const MINIMUM_PLAYERS = 3;
+
+export type DropTarget = SlotIndex | "pool" | null;
 
 export async function startGame(): Promise<void> {
   const game = room.game;
@@ -54,7 +72,7 @@ export async function lockClues(clues: Clues): Promise<void> {
   });
 }
 
-// A screen can see the finished table several times in a row while records arrive, and PocketBase cancels a request that repeats the previous one. One advance per client is enough, and it keeps the same full target state so another client's simultaneous write stays harmless.
+// A screen can see the finished table several times in a row while records arrive. One advance per client is enough, and it keeps the same full target state so another client's simultaneous write stays harmless.
 let advanceRequestInFlight = false;
 
 export async function advanceToGuessWhenAllLocked(): Promise<void> {
@@ -63,6 +81,9 @@ export async function advanceToGuessWhenAllLocked(): Promise<void> {
     return;
   }
   if (!room.players.every((player) => player.clues_locked)) {
+    return;
+  }
+  if (hasPendingPlayerWrites()) {
     return;
   }
   if (advanceRequestInFlight) {
@@ -75,6 +96,105 @@ export async function advanceToGuessWhenAllLocked(): Promise<void> {
   } finally {
     advanceRequestInFlight = false;
   }
+}
+
+export async function holdCard(cardIndex: CardIndex): Promise<void> {
+  const { player, guess } = requireActiveClover();
+  if (player.guess_state === "done") {
+    return;
+  }
+  const localPlayer = requireLocalPlayer();
+  const nextGuess = setCardHolder(guess, cardIndex, localPlayer.id);
+  await updatePlayer(player.id, { guess: nextGuess });
+}
+
+export async function dropCard(
+  cardIndex: CardIndex,
+  target: DropTarget,
+): Promise<void> {
+  const { player, guess } = requireActiveClover();
+  if (player.guess_state === "done") {
+    return;
+  }
+
+  let nextGuess: Guess;
+  if (target === null) {
+    nextGuess = setCardHolder(guess, cardIndex, null);
+  } else if (target === "pool") {
+    nextGuess = returnCardToPool(guess, cardIndex);
+  } else {
+    nextGuess = placeCard(guess, cardIndex, target);
+  }
+
+  await updatePlayer(player.id, { guess: nextGuess });
+}
+
+export async function turnGuessCard(cardIndex: CardIndex): Promise<void> {
+  const { player, guess } = requireActiveClover();
+  if (player.guess_state === "done") {
+    return;
+  }
+
+  const nextGuess = turnCard(guess, cardIndex);
+  await updatePlayer(player.id, { guess: nextGuess });
+}
+
+export async function checkGuess(): Promise<void> {
+  const { player, guess } = requireActiveClover();
+  if (player.guess_state === "done") {
+    return;
+  }
+  if (guess.slots.some((cardIndex) => cardIndex === null)) {
+    return;
+  }
+
+  const attempt = player.guess_state === "second" ? "second" : "first";
+  const correctCount = check(guess).length;
+  const failedFirstCheck = attempt === "first" && correctCount < SLOT_COUNT;
+  const nextGuess = failedFirstCheck ? applyFirstCheck(guess) : guess;
+  const nextState = failedFirstCheck ? "second" : "done";
+  const score = scoreCheck(guess, attempt);
+
+  await updatePlayer(player.id, {
+    guess: nextGuess,
+    guess_state: nextState,
+    score,
+  });
+}
+
+// Both clients read the same current index and write the same absolute target, so a race between two presses cannot skip a clover. The check on the current clover's state also makes the second press a no-op once the first one has moved on.
+export async function nextClover(): Promise<void> {
+  const game = room.game;
+  if (game === null || game.phase !== "guess") {
+    return;
+  }
+
+  const player = room.players[game.current_index];
+  if (player === undefined || player.guess_state !== "done") {
+    return;
+  }
+  if (hasPendingPlayerWrites(player.id)) {
+    return;
+  }
+
+  const nextIndex = game.current_index + 1;
+  if (nextIndex >= room.players.length) {
+    await updateGame({ phase: "results" });
+    return;
+  }
+  await updateGame({ phase: "guess", current_index: nextIndex });
+}
+
+function requireActiveClover(): { player: PlayerRecord; guess: Guess } {
+  const game = room.game;
+  if (game === null || game.phase !== "guess") {
+    throw new Error("There is no clover in play.");
+  }
+  const player = room.players[game.current_index];
+  if (player === undefined || player.guess === null) {
+    throw new Error("The clover in play has no guess.");
+  }
+  return { player, guess: player.guess };
 }
 
 function requireLocalPlayer(): PlayerRecord {

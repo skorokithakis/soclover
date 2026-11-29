@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  type BannerTone = "notice" | "success";
+  type BannerTone = "notice" | "success" | "plain";
 
   interface Props {
     tone?: BannerTone;
@@ -27,7 +27,7 @@
         <path d="M4 12.5l5.5 5.5L20 6.5"></path>
       </svg>
     </div>
-  {:else}
+  {:else if tone === "notice"}
     <svg
       aria-hidden="true"
       width="22"

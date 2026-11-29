@@ -1,0 +1,601 @@
+<script lang="ts">
+  import {
+    checkGuess,
+    dropCard,
+    holdCard,
+    nextClover,
+    turnGuessCard,
+  } from "../actions";
+  import Banner from "../components/Banner.svelte";
+  import Button from "../components/Button.svelte";
+  import CardSlot from "../components/CardSlot.svelte";
+  import CloverBoard from "../components/CloverBoard.svelte";
+  import ClueLeaf from "../components/ClueLeaf.svelte";
+  import PageFrame from "../components/PageFrame.svelte";
+  import PlayerAvatar from "../components/PlayerAvatar.svelte";
+  import TopBar from "../components/TopBar.svelte";
+  import WordCard, {
+    type CardEdge,
+    type CardWords,
+  } from "../components/WordCard.svelte";
+  import { room } from "../room.svelte";
+  import {
+    FIRST_CHECK_SCORE,
+    SLOT_COUNT,
+    type Card,
+    type CardIndex,
+    type Rotation,
+    type SlotIndex,
+  } from "../rules";
+
+  interface DragState {
+    cardIndex: CardIndex;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    fromSlot: SlotIndex | null;
+    size: number;
+    moved: boolean;
+    authorId: string;
+  }
+
+  type Holder =
+    | { nameTag: string; holderColourIndex: number }
+    | { nameTag?: undefined; holderColourIndex?: undefined };
+
+  const SLOT_INDICES: readonly SlotIndex[] = [0, 1, 2, 3];
+  const ALL_EDGES: readonly CardEdge[] = ["top", "right", "bottom", "left"];
+  const DRAG_THRESHOLD = 6;
+  const EMPTY_WORDS: CardWords = { top: "", right: "", bottom: "", left: "" };
+
+  // The slot order is the reading order of the answer cards, so the indexes line up with cards 0 to 3. The two edges that face outside the clover carry the strong words on that card.
+  const OUTER_EDGES_BY_SLOT: readonly CardEdge[][] = [
+    ["top", "left"],
+    ["top", "right"],
+    ["bottom", "left"],
+    ["bottom", "right"],
+  ];
+
+  let drag = $state<DragState | null>(null);
+  let busy = $state(false);
+
+  const players = $derived(room.players);
+  const authorIndex = $derived(room.game?.current_index ?? 0);
+  const author = $derived(players[authorIndex] ?? null);
+  const authorIsLocal = $derived(
+    author !== null && author.id === room.playerId,
+  );
+  const cards = $derived(author?.cards ?? null);
+  const guess = $derived(author?.guess ?? null);
+  const guessState = $derived(author?.guess_state ?? "first");
+  const done = $derived(guessState === "done");
+  const secondTry = $derived(guessState === "second");
+  const fixedSlots = $derived(guess?.fixed ?? []);
+  const filledCount = $derived(
+    guess === null
+      ? 0
+      : guess.slots.filter((cardIndex) => cardIndex !== null).length,
+  );
+  const lastClover = $derived(authorIndex >= players.length - 1);
+  const correctCount = $derived(fixedSlots.length);
+  const resultPoints = $derived(author?.score ?? 0);
+
+  const statusLine = $derived.by(() => {
+    if (author === null) {
+      return "";
+    }
+    const clover = `Clover ${authorIndex + 1} of ${players.length}`;
+    if (done) {
+      return `${clover}. Done.`;
+    }
+    if (secondTry) {
+      return `${clover}. Second try.`;
+    }
+    if (authorIsLocal) {
+      return `${clover}. First try.`;
+    }
+    return `${clover}. ${author.name} stays silent.`;
+  });
+
+  const resultMessage = $derived.by(() => {
+    if (resultPoints === 0) {
+      return "No cards were correct. The team scores 0 points for this clover.";
+    }
+    const points = `${resultPoints} ${resultPoints === 1 ? "point" : "points"}`;
+    if (resultPoints === FIRST_CHECK_SCORE) {
+      return `All four cards were correct on the first try. The team scores ${points} for this clover.`;
+    }
+    if (resultPoints === SLOT_COUNT) {
+      return `All four cards were correct on the second try. The team scores ${points} for this clover.`;
+    }
+    const verb = resultPoints === 1 ? "was" : "were";
+    return `${resultPoints} of 4 cards ${verb} correct. The team scores ${points} for this clover.`;
+  });
+
+  const secondTryMessage = $derived(
+    correctCount === 1
+      ? "1 card is correct and stays. You get 1 point for each correct card."
+      : `${correctCount} cards are correct and stay. You get 1 point for each correct card.`,
+  );
+
+  const poolLabel = $derived.by(() => {
+    if (secondTry) {
+      return guess?.pool.length === 1
+        ? "One card stays out. Tap a card on the board to turn it."
+        : "Tap a card on the board to turn it.";
+    }
+    return "Cards: drag to a slot, tap to turn";
+  });
+
+  const mainLabel = $derived.by(() => {
+    if (done) {
+      return lastClover ? "See results" : "Next clover";
+    }
+    if (filledCount === SLOT_COUNT) {
+      return secondTry ? "Check again" : "Check";
+    }
+    const remaining = SLOT_COUNT - filledCount;
+    return `Put in ${remaining} more ${remaining === 1 ? "card" : "cards"}`;
+  });
+
+  const dragCard = $derived(
+    drag === null || cards === null ? null : cards[drag.cardIndex],
+  );
+  const dragTurn = $derived(
+    drag === null || guess === null ? 0 : guess.rotations[drag.cardIndex],
+  );
+  const dragOuterEdges = $derived.by(() => {
+    if (drag === null || guess === null || drag.fromSlot === null) {
+      return ALL_EDGES;
+    }
+    return edgesForSlot(drag.fromSlot, guess.rotations[drag.cardIndex]);
+  });
+
+  // The card turns and the board may turn too, so the strong words are the ones that end up on the two outer edges of the slot.
+  function edgesForSlot(slotIndex: SlotIndex, turn: Rotation): CardEdge[] {
+    const turnSteps = turn / 90;
+    return OUTER_EDGES_BY_SLOT[slotIndex].map((edge) => {
+      const edgeIndex = ALL_EDGES.indexOf(edge);
+      return ALL_EDGES[(edgeIndex - turnSteps + 4) % 4];
+    });
+  }
+
+  function wordsForCard(card: Card): CardWords {
+    return { top: card[0], right: card[1], bottom: card[2], left: card[3] };
+  }
+
+  function clueFor(leafIndex: number): string {
+    return author?.clues?.[leafIndex] ?? "";
+  }
+
+  function holderFor(
+    cardIndex: CardIndex,
+  ): { name: string; colourIndex: number } | null {
+    const holderId = guess?.holders[cardIndex] ?? null;
+    if (holderId === null) {
+      return null;
+    }
+    const holderIndex = players.findIndex((player) => player.id === holderId);
+    if (holderIndex === -1) {
+      return null;
+    }
+    return { name: players[holderIndex].name, colourIndex: holderIndex };
+  }
+
+  function holderPropsFor(cardIndex: CardIndex): Holder {
+    const holder = holderFor(cardIndex);
+    return holder === null
+      ? {}
+      : { nameTag: holder.name, holderColourIndex: holder.colourIndex };
+  }
+
+  function isDragging(cardIndex: CardIndex): boolean {
+    return drag !== null && drag.moved && drag.cardIndex === cardIndex;
+  }
+
+  function slotPointerHandler(
+    slotIndex: SlotIndex,
+    cardIndex: CardIndex | null,
+  ): ((event: PointerEvent) => void) | undefined {
+    if (
+      cardIndex === null ||
+      authorIsLocal ||
+      done ||
+      fixedSlots.includes(slotIndex)
+    ) {
+      return undefined;
+    }
+    return (event) => beginPress(cardIndex, slotIndex, event);
+  }
+
+  function poolPointerHandler(
+    cardIndex: CardIndex,
+  ): ((event: PointerEvent) => void) | undefined {
+    if (authorIsLocal || done) {
+      return undefined;
+    }
+    return (event) => beginPress(cardIndex, null, event);
+  }
+
+  function beginPress(
+    cardIndex: CardIndex,
+    fromSlot: SlotIndex | null,
+    event: PointerEvent,
+  ): void {
+    if (drag !== null || event.button !== 0 || !event.isPrimary) {
+      return;
+    }
+    const element = event.currentTarget;
+    if (!(element instanceof HTMLElement)) {
+      return;
+    }
+
+    drag = {
+      cardIndex,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      fromSlot,
+      size: element.getBoundingClientRect().width,
+      moved: false,
+      authorId: author?.id ?? "",
+    };
+    event.preventDefault();
+  }
+
+  function handlePointerMove(event: PointerEvent): void {
+    if (drag === null || event.pointerId !== drag.pointerId) {
+      return;
+    }
+
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (drag.moved) {
+      return;
+    }
+
+    const distance = Math.hypot(
+      event.clientX - drag.startX,
+      event.clientY - drag.startY,
+    );
+    if (distance < DRAG_THRESHOLD) {
+      return;
+    }
+
+    drag.moved = true;
+    void holdCard(drag.cardIndex);
+  }
+
+  function handlePointerUp(event: PointerEvent): void {
+    if (drag === null || event.pointerId !== drag.pointerId) {
+      return;
+    }
+
+    const finished = drag;
+    drag = null;
+
+    if (!finished.moved) {
+      void turnGuessCard(finished.cardIndex);
+      return;
+    }
+    if (finished.authorId !== author?.id || done) {
+      return;
+    }
+
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    const slotElement = element?.closest("[data-drop-slot]") ?? null;
+    const slotValue = slotElement?.getAttribute("data-drop-slot") ?? null;
+    if (slotValue !== null) {
+      void dropCard(finished.cardIndex, Number(slotValue) as SlotIndex);
+      return;
+    }
+
+    const poolElement = element?.closest("[data-drop-pool]") ?? null;
+    if (poolElement !== null) {
+      void dropCard(finished.cardIndex, "pool");
+      return;
+    }
+
+    // A drop on anything else puts the card back where it was, and still ends the hold.
+    void dropCard(finished.cardIndex, null);
+  }
+
+  function handlePointerCancel(event: PointerEvent): void {
+    if (drag === null || event.pointerId !== drag.pointerId) {
+      return;
+    }
+    const cancelled = drag;
+    drag = null;
+    if (cancelled.moved) {
+      void dropCard(cancelled.cardIndex, null);
+    }
+  }
+
+  async function handleMainAction(): Promise<void> {
+    busy = true;
+    try {
+      if (done) {
+        await nextClover();
+      } else {
+        await checkGuess();
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  $effect(() => {
+    const move = (event: PointerEvent): void => handlePointerMove(event);
+    const up = (event: PointerEvent): void => handlePointerUp(event);
+    const cancel = (event: PointerEvent): void => handlePointerCancel(event);
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+    };
+  });
+</script>
+
+<PageFrame>
+  <TopBar roomCode={room.game?.code ?? ""} />
+
+  {#if author !== null}
+    <div class="clover-header">
+      <PlayerAvatar name={author.name} colourIndex={authorIndex} size={44} />
+      <div class="clover-heading">
+        <h1>{authorIsLocal ? "Your clover" : `${author.name}'s clover`}</h1>
+        <div class="clover-status">{statusLine}</div>
+      </div>
+    </div>
+  {/if}
+
+  {#if done}
+    <Banner tone={resultPoints > 0 ? "success" : "plain"}>
+      {resultMessage}
+    </Banner>
+  {:else if authorIsLocal}
+    <Banner>Stay silent. Your team now guesses your clover.</Banner>
+  {:else if secondTry}
+    <Banner tone="success">{secondTryMessage}</Banner>
+  {/if}
+
+  <div class="board-row">
+    <CloverBoard>
+      {#snippet slots()}
+        {#each SLOT_INDICES as slotIndex (slotIndex)}
+          {@const cardIndex = done
+            ? slotIndex
+            : (guess?.slots[slotIndex] ?? null)}
+          {@const card =
+            cards === null || cardIndex === null ? null : cards[cardIndex]}
+          {@const turn =
+            done || cardIndex === null || guess === null
+              ? 0
+              : guess.rotations[cardIndex]}
+          <CardSlot
+            {slotIndex}
+            words={card === null ? null : wordsForCard(card)}
+            {turn}
+            outerEdges={done
+              ? OUTER_EDGES_BY_SLOT[slotIndex]
+              : edgesForSlot(slotIndex, turn)}
+            showTick={!done && fixedSlots.includes(slotIndex)}
+            holder={cardIndex === null
+              ? undefined
+              : (holderFor(cardIndex) ?? undefined)}
+            dragging={cardIndex !== null && isDragging(cardIndex)}
+            dropTarget={!authorIsLocal &&
+              !done &&
+              !fixedSlots.includes(slotIndex)}
+            onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
+          />
+        {/each}
+      {/snippet}
+
+      {#snippet topLeaf()}
+        <ClueLeaf
+          edge="top"
+          state={clueFor(0) === "" ? "empty" : "text"}
+          text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
+        />
+      {/snippet}
+      {#snippet rightLeaf()}
+        <ClueLeaf
+          edge="right"
+          state={clueFor(1) === "" ? "empty" : "text"}
+          text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
+        />
+      {/snippet}
+      {#snippet bottomLeaf()}
+        <ClueLeaf
+          edge="bottom"
+          state={clueFor(2) === "" ? "empty" : "text"}
+          text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
+        />
+      {/snippet}
+      {#snippet leftLeaf()}
+        <ClueLeaf
+          edge="left"
+          state={clueFor(3) === "" ? "empty" : "text"}
+          text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
+        />
+      {/snippet}
+    </CloverBoard>
+  </div>
+
+  {#if !done && !authorIsLocal}
+    <div class="pool-section">
+      <div class={secondTry ? "pool-hint" : "pool-label"}>{poolLabel}</div>
+      <div class="pool" data-drop-pool>
+        {#each guess?.pool ?? [] as cardIndex (cardIndex)}
+          <WordCard
+            words={cards === null
+              ? EMPTY_WORDS
+              : wordsForCard(cards[cardIndex])}
+            turn={guess?.rotations[cardIndex] ?? 0}
+            outerEdges={ALL_EDGES}
+            size={108}
+            tilt={holderFor(cardIndex) === null ? 0 : -4}
+            dragging={isDragging(cardIndex)}
+            onpointerdown={poolPointerHandler(cardIndex)}
+            {...holderPropsFor(cardIndex)}
+          />
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#if authorIsLocal && !done}
+    <p class="author-hint">
+      You see each move of your team. You cannot move the cards.
+    </p>
+  {/if}
+
+  {#if authorIsLocal && !done}
+    <div class="author-footer">
+      <div class="guesser-avatars">
+        {#each players as player, index (player.id)}
+          {#if player.id !== author?.id}
+            <PlayerAvatar name={player.name} colourIndex={index} size={36} />
+          {/if}
+        {/each}
+      </div>
+      <div class="guesser-count">
+        {players.length - 1}
+        {players.length - 1 === 1 ? "player guesses" : "players guess"}
+      </div>
+    </div>
+  {/if}
+
+  {#if done || !authorIsLocal}
+    <div class="main-action">
+      <Button
+        variant="primary"
+        disabled={busy || (!done && filledCount < SLOT_COUNT)}
+        onclick={handleMainAction}
+      >
+        {mainLabel}
+      </Button>
+    </div>
+  {/if}
+</PageFrame>
+
+{#if drag !== null && drag.moved && dragCard !== null}
+  <div class="drag-layer" style:left={`${drag.x}px`} style:top={`${drag.y}px`}>
+    <WordCard
+      words={wordsForCard(dragCard)}
+      turn={dragTurn}
+      outerEdges={dragOuterEdges}
+      size={drag.size}
+      tilt={-4}
+    />
+  </div>
+{/if}
+
+<style>
+  .clover-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-12);
+  }
+
+  .clover-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex-grow: 1;
+  }
+
+  .clover-heading h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.05;
+  }
+
+  .clover-status {
+    color: var(--colour-ink-secondary);
+    font-size: 14px;
+  }
+
+  .board-row {
+    display: flex;
+    justify-content: center;
+  }
+
+  .pool-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-10);
+  }
+
+  .pool-label {
+    color: var(--colour-ink-secondary);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .pool-hint {
+    color: var(--colour-ink-secondary);
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .pool {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-12);
+    padding-left: 2px;
+  }
+
+  .author-hint {
+    margin: 0;
+    color: var(--colour-ink-secondary);
+    font-size: 15px;
+    line-height: 1.35;
+  }
+
+  .author-footer {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-10);
+    margin-top: auto;
+  }
+
+  .guesser-avatars {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-10);
+  }
+
+  .guesser-count {
+    color: var(--colour-ink-secondary);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .main-action {
+    display: grid;
+    margin-top: auto;
+  }
+
+  .drag-layer {
+    position: fixed;
+    z-index: 50;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+  }
+</style>

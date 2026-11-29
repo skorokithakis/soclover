@@ -55,10 +55,6 @@
     room.players.filter((player) => player.clues_locked).length,
   );
 
-  let cluesSaveQueue: Promise<void> = Promise.resolve();
-  let cluesSaving = false;
-  let pendingClues: Clues | null = null;
-
   // A reload must start from the saved clues, but a server event after that must not replace text that is being typed. The player id is the marker that this screen now owns the draft.
   $effect(() => {
     if (localPlayer === null || localPlayer.id === initializedPlayerId) {
@@ -111,35 +107,13 @@
 
   function handleClueInput(leafIndex: number, value: string): void {
     draftClues[leafIndex] = value;
-    queueCluesSave(snapshotClues());
-  }
-
-  // Typing outruns the network. Each save sends the whole array, so saving only the newest draft once the current request returns keeps the last write equal to the latest text.
-  function queueCluesSave(clues: Clues): void {
-    pendingClues = clues;
-    if (cluesSaving) {
-      return;
-    }
-    cluesSaving = true;
-    cluesSaveQueue = runCluesSaveQueue();
-  }
-
-  async function runCluesSaveQueue(): Promise<void> {
-    try {
-      while (pendingClues !== null) {
-        const clues = pendingClues;
-        pendingClues = null;
-        await saveClues(clues);
-      }
-    } finally {
-      cluesSaving = false;
-    }
+    // The room module merges pending saves and writes them in order, so each keystroke can hand over the whole draft without a second queue here.
+    void saveClues(snapshotClues());
   }
 
   async function handleLock(): Promise<void> {
     busy = true;
     try {
-      await cluesSaveQueue;
       await lockClues(snapshotClues());
     } finally {
       busy = false;
@@ -191,6 +165,7 @@
           <WordCard
             words={wordsForCard(card)}
             outerEdges={OUTER_EDGES_BY_SLOT[slotIndex]}
+            shadowRotation={boardRotation}
           />
         {/each}
       {/snippet}
