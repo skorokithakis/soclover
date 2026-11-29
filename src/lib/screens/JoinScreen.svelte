@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import Button from "../components/Button.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import WordCard from "../components/WordCard.svelte";
   import {
@@ -23,6 +24,11 @@
     { value: "el", label: "EL" },
   ];
 
+  interface JoinAttempt {
+    code: string;
+    name: string;
+  }
+
   let code = $state(readCodeFromUrl());
   let name = $state(getStoredName());
   let language = $state<Language>("en");
@@ -30,6 +36,8 @@
   let busy = $state(false);
   let listening = $state(false);
   let stopListening: (() => void) | null = null;
+  // The attempt whose name the room already holds. Editing the fields or accepting a new code while the lookup runs must not change what the prompt describes or what the confirm joins, so the submitted values live here until the player answers.
+  let pendingJoin = $state<JoinAttempt | null>(null);
 
   const canJoin = $derived(code.length === 5 && name.trim() !== "");
   const canCreate = $derived(name.trim() !== "");
@@ -74,15 +82,32 @@
       return;
     }
 
-    await runRequest(async () => {
-      await joinRoom(code, name);
-      // The code has done its work, and a reload should restore the room instead of trying to join it again.
-      history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search,
-      );
-    });
+    const attempt: JoinAttempt = { code, name: name.trim() };
+    await runRequest(() => joinWithName(attempt, false), attempt);
+  }
+
+  async function handleJoinExisting(): Promise<void> {
+    const confirmed = pendingJoin;
+    if (confirmed === null || busy) {
+      return;
+    }
+    // Closing the dialog before the request keeps a second tap from starting another join.
+    pendingJoin = null;
+
+    await runRequest(() => joinWithName(confirmed, true));
+  }
+
+  async function joinWithName(
+    attempt: JoinAttempt,
+    joinExisting: boolean,
+  ): Promise<void> {
+    await joinRoom(attempt.code, attempt.name, { joinExisting });
+    // The code has done its work, and a reload should restore the room instead of trying to join it again.
+    history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search,
+    );
   }
 
   async function handleCreate(): Promise<void> {
@@ -93,7 +118,10 @@
     await runRequest(() => createRoom(name, language));
   }
 
-  async function runRequest(action: () => Promise<void>): Promise<void> {
+  async function runRequest(
+    action: () => Promise<void>,
+    attempt: JoinAttempt | null = null,
+  ): Promise<void> {
     errorMessage = "";
     busy = true;
 
@@ -102,6 +130,10 @@
     } catch (error) {
       if (!(error instanceof RoomError)) {
         throw error;
+      }
+      if (error.failure === "name-exists" && attempt !== null) {
+        pendingJoin = attempt;
+        return;
       }
       errorMessage = error.message;
     } finally {
@@ -276,6 +308,16 @@
     </div>
   {/if}
 </PageFrame>
+
+{#if pendingJoin !== null}
+  <ConfirmDialog
+    title={`${pendingJoin.name} is already in this room. Join as ${pendingJoin.name}?`}
+    confirmLabel={`Join as ${pendingJoin.name}`}
+    cancelLabel="Cancel"
+    onconfirm={handleJoinExisting}
+    oncancel={() => (pendingJoin = null)}
+  />
+{/if}
 
 <style>
   .cards {

@@ -109,7 +109,7 @@
     "system": false,
     "listRule": "game = @request.headers.x_room_id",
     "viewRule": "game = @request.headers.x_room_id",
-    "createRule": "game = @request.headers.x_room_id && game.phase = \"lobby\"",
+    "createRule": "game = @request.headers.x_room_id",
     "updateRule": "game = @request.headers.x_room_id && @request.body.game:isset = false && (@request.body.guess:isset = false || @request.body.guess_state:isset = true || guess_state = @request.headers.x_expected_guess_state)",
     "deleteRule": "game = @request.headers.x_room_id && (game.phase = \"lobby\" || game.phase = \"results\")",
     "fields": [

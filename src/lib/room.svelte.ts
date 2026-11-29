@@ -66,13 +66,13 @@ interface PlayerWrite {
 export const PLAYER_LIMIT = 16;
 
 type RoomFailure =
-  "unknown-code" | "room-full" | "game-started" | "rate-limited" | "name-taken";
+  "unknown-code" | "room-full" | "name-exists" | "rate-limited" | "name-taken";
 
 const FAILURE_MESSAGES: Record<RoomFailure, string> = {
   "unknown-code": "No room has that code.",
   "room-full": `This room already has ${PLAYER_LIMIT} players.`,
-  "game-started":
-    "This game has already started. Join with the name you used before.",
+  // The join screen turns this one into a confirmation, so the message is only the fallback for a caller that shows the error directly.
+  "name-exists": "That name is already in this room.",
   "rate-limited": "Too many attempts. Wait a minute and try again.",
   "name-taken": "That name was just taken. Try again.",
 };
@@ -172,7 +172,12 @@ export async function createRoom(
   await activate(game, [player], player.id);
 }
 
-export async function joinRoom(code: string, name: string): Promise<void> {
+// A name that matches an existing player may belong to somebody else, so a first attempt fails with "name-exists" and only a second call with joinExisting takes over that record. Restoring a stored player id never comes through here, because that path already knows which record it owns on this device.
+export async function joinRoom(
+  code: string,
+  name: string,
+  options: { joinExisting?: boolean } = {},
+): Promise<void> {
   const trimmedName = name.trim();
   const normalizedCode = code.trim().toUpperCase();
   saveName(trimmedName);
@@ -192,13 +197,16 @@ export async function joinRoom(code: string, name: string): Promise<void> {
   const players = await listPlayers(game.id);
   let player = players.find((candidate) => candidate.name === trimmedName);
 
-  if (player === undefined) {
-    if (game.phase !== "lobby") {
-      throw new RoomError("game-started");
+  if (player !== undefined) {
+    if (options.joinExisting !== true) {
+      throw new RoomError("name-exists");
     }
+  } else {
+    // Watchers count toward the limit, so a room that already holds PLAYER_LIMIT records turns away every new name even mid-game.
     if (players.length >= PLAYER_LIMIT) {
       throw new RoomError("room-full");
     }
+    // A name may join after the deal. The new record has no cards, and roundPlayers leaves it out of the round until Start game deals again after Play again.
     player = await createPlayerRecord(game.id, trimmedName);
     players.push(player);
     sortPlayersInPlace(players);
@@ -491,23 +499,7 @@ async function createPlayerRecord(
       .collection<PlayerRecord>("soclover_players")
       .create({ game: gameId, name }, { headers: { "X-Room-Id": gameId } });
   } catch (error) {
-    // The create rule refuses a new player once Start game has moved the phase, and PocketBase reports that rule failure as a bad request. Reading the game separates that case from every other bad request.
-    if (
-      error instanceof ClientResponseError &&
-      error.status === 400 &&
-      !isUniqueNameError(error)
-    ) {
-      const game = await pb
-        .collection<GameRecord>("soclover_games")
-        .getOne(gameId, { requestKey: null });
-      if (game.phase !== "lobby") {
-        throw new RoomError("game-started");
-      }
-    }
-    throw translateError(error, {
-      forbidden: "game-started",
-      nameTaken: true,
-    });
+    throw translateError(error, { nameTaken: true });
   }
 }
 
@@ -751,7 +743,6 @@ function translateError(
   error: unknown,
   translation: {
     notFound?: RoomFailure;
-    forbidden?: RoomFailure;
     nameTaken?: boolean;
   },
 ): never {
@@ -768,9 +759,6 @@ function translateError(
     }
     if (error.status === 404 && translation.notFound !== undefined) {
       throw new RoomError(translation.notFound);
-    }
-    if (error.status === 403 && translation.forbidden !== undefined) {
-      throw new RoomError(translation.forbidden);
     }
   }
   throw error;
