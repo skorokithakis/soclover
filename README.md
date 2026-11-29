@@ -26,7 +26,7 @@ You need Node 24, pnpm 11 and the PocketBase v0.40 binary.
    ./pocketbase serve --http 127.0.0.1:8091
    ```
 
-3. Open `http://127.0.0.1:8091/_/`, go to Settings > Import collections and load `pocketbase/collections.json`.
+3. Open `http://127.0.0.1:8091/_/`, go to Settings > Import collections and load `pocketbase/collections.json`. Turn on "Merge with the existing collections" before you confirm, as on the shared instance.
 4. Start the app:
 
    ```sh
@@ -42,11 +42,15 @@ The collections are named `soclover_games` and `soclover_players`. The schema do
 
 ### Import the schema
 
-Go to Settings > Import collections and load `pocketbase/collections.json`.
+**Warning: the default setting of the import screen deletes the collections of other apps.** In PocketBase v0.40 the switch "Merge with the existing collections" is off by default. With the switch off, PocketBase deletes every collection that is not in the file, with all its records.
 
-Keep the "Merge with the existing collections" option on. With merge off, PocketBase deletes every collection that is not in the file. That includes the collections of the other apps on the instance. Read the review screen before you confirm.
+1. Make a backup first, in Settings > Backups.
+2. Go to Settings > Import collections and load `pocketbase/collections.json`.
+3. Turn on "Merge with the existing collections". The switch shows only after you load the file.
+4. Press Review. The review must show only `soclover_games` and `soclover_players`, as added or changed. If it shows a deleted collection or a change to a collection of another app, stop and close the review.
+5. Confirm.
 
-The file gives each collection and field a fixed id. A later import updates the same collections and does not create duplicates. Import the file again after each schema change.
+The file gives each collection and field a fixed id. A later import updates the same collections and does not create duplicates. Import the file again, with the same steps, after each schema change.
 
 ### Turn on the rate limiter
 
