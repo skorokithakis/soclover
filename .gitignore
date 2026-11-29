@@ -1,0 +1,5 @@
+node_modules
+dist
+.tickets/
+pocketbase/pocketbase
+pocketbase/pb_data/
