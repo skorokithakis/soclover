@@ -46,7 +46,15 @@
 
 <div class="slot" data-drop-slot={dropTarget ? slotIndex : undefined}>
   {#if words === null}
-    <div class="empty">Empty</div>
+    <div class="empty">
+      <!-- The board turns as a whole, so the label turns back by the same angle to stay the right way up, like the tick and cross marks on cards. Only the text turns because the dashed box is square and looks the same at any angle. -->
+      <span
+        class="empty-label"
+        style:transform={`rotate(${-shadowRotation}deg)`}
+      >
+        Empty
+      </span>
+    </div>
   {:else}
     <WordCard
       {words}
@@ -83,5 +91,17 @@
     font-size: calc(var(--board-size, 360px) * 12 / 360);
     font-weight: 600;
     text-align: center;
+  }
+
+  /* This matches the board's turn animation, so the label stays upright during the turn instead of tipping over and jumping back at the end. */
+  .empty-label {
+    display: inline-block;
+    transition: transform 250ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .empty-label {
+      transition: none;
+    }
   }
 </style>
