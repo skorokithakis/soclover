@@ -1,0 +1,349 @@
+<script lang="ts">
+  import Button from "../components/Button.svelte";
+  import PageFrame from "../components/PageFrame.svelte";
+  import WordCard from "../components/WordCard.svelte";
+  import {
+    createRoom,
+    getStoredName,
+    joinRoom,
+    RoomError,
+  } from "../room.svelte";
+  import type { Language } from "../rules";
+
+  const languages: { value: Language; label: string }[] = [
+    { value: "en", label: "EN" },
+    { value: "el", label: "EL" },
+  ];
+
+  let code = $state(readCodeFromUrl());
+  let name = $state(getStoredName());
+  let language = $state<Language>("en");
+  let errorMessage = $state("");
+  let busy = $state(false);
+
+  const canJoin = $derived(code.length === 5 && name.trim() !== "");
+  const canCreate = $derived(name.trim() !== "");
+
+  async function handleJoin(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (busy || !canJoin) {
+      return;
+    }
+
+    await runRequest(async () => {
+      await joinRoom(code, name);
+      // The code has done its work, and a reload should restore the room instead of trying to join it again.
+      history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search,
+      );
+    });
+  }
+
+  async function handleCreate(): Promise<void> {
+    if (busy || !canCreate) {
+      return;
+    }
+
+    await runRequest(() => createRoom(name, language));
+  }
+
+  async function runRequest(action: () => Promise<void>): Promise<void> {
+    errorMessage = "";
+    busy = true;
+
+    try {
+      await action();
+    } catch (error) {
+      if (!(error instanceof RoomError)) {
+        throw error;
+      }
+      errorMessage = error.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function normalizeCode(value: string): string {
+    return value
+      .toUpperCase()
+      .replace(/[^A-Z]/g, "")
+      .slice(0, 5);
+  }
+
+  function readCodeFromUrl(): string {
+    return normalizeCode(window.location.hash.replace(/^#/, ""));
+  }
+
+  function handleCodeInput(event: Event): void {
+    const input = event.currentTarget as HTMLInputElement;
+    const normalized = normalizeCode(input.value);
+    // The browser has already put the rejected character in the field, so both the field and the state need the filtered value.
+    input.value = normalized;
+    code = normalized;
+  }
+</script>
+
+<PageFrame gap={18}>
+  <div class="cards" aria-hidden="true">
+    <div class="back-card">
+      <WordCard
+        tilt={-9}
+        words={{
+          top: "RIVER",
+          right: "PILOT",
+          bottom: "WOOL",
+          left: "CANDLE",
+        }}
+      />
+    </div>
+    <WordCard
+      tilt={7}
+      words={{
+        top: "ROCKET",
+        right: "SCARF",
+        bottom: "TREASURE",
+        left: "MOON",
+      }}
+    />
+  </div>
+
+  <div class="intro">
+    <h1>So Clover</h1>
+    <p>A word game for 3 to 6 players. Each player uses their own phone.</p>
+  </div>
+
+  <form class="form" onsubmit={handleJoin}>
+    <div class="field">
+      <label for="room-code">Room code</label>
+      <input
+        id="room-code"
+        class="input code"
+        type="text"
+        value={code}
+        maxlength={5}
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        oninput={handleCodeInput}
+      />
+    </div>
+
+    <div class="field">
+      <label for="player-name">Your name</label>
+      <input
+        id="player-name"
+        class="input"
+        type="text"
+        bind:value={name}
+        maxlength={20}
+        autocomplete="name"
+      />
+    </div>
+
+    <Button type="submit" variant="primary" disabled={busy || !canJoin}>
+      Join room
+    </Button>
+  </form>
+
+  {#if errorMessage !== ""}
+    <p class="error" role="alert">{errorMessage}</p>
+  {/if}
+
+  <div class="spacer"></div>
+
+  <div class="divider">
+    <div class="divider-line"></div>
+    or
+    <div class="divider-line"></div>
+  </div>
+
+  <div class="new-room">
+    <div class="languages" role="group" aria-label="Language">
+      {#each languages as option (option.value)}
+        <button
+          type="button"
+          class="language"
+          class:selected={language === option.value}
+          aria-pressed={language === option.value}
+          disabled={busy}
+          onclick={() => (language = option.value)}
+        >
+          {option.label}
+        </button>
+      {/each}
+    </div>
+
+    <div class="new-room-button">
+      <Button
+        variant="secondary"
+        disabled={busy || !canCreate}
+        onclick={handleCreate}
+      >
+        Make a new room
+      </Button>
+    </div>
+  </div>
+</PageFrame>
+
+<style>
+  .cards {
+    height: 150px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .back-card {
+    margin-right: -18px;
+  }
+
+  .intro {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-8);
+  }
+
+  .intro h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(46px, 15.4vw, 60px);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+  }
+
+  .intro p {
+    margin: 0;
+    color: var(--colour-ink-secondary);
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-6);
+  }
+
+  .field label {
+    color: var(--colour-ink-secondary);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .input {
+    width: 100%;
+    height: 58px;
+    padding: 0 16px;
+    background: var(--colour-surface);
+    color: var(--colour-ink);
+    border: 2px solid var(--colour-ink);
+    border-radius: var(--radius-card);
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 800;
+  }
+
+  .code {
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+  }
+
+  .input:focus-visible {
+    outline: 3px solid var(--colour-yellow);
+    outline-offset: 2px;
+  }
+
+  .error {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .spacer {
+    flex-grow: 1;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-12);
+    color: var(--colour-ink-secondary);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .divider-line {
+    flex-grow: 1;
+    height: 2px;
+    background: var(--colour-clover);
+  }
+
+  .new-room {
+    display: flex;
+    gap: var(--spacing-10);
+  }
+
+  .languages {
+    flex: none;
+    display: flex;
+    overflow: hidden;
+    background: var(--colour-surface);
+    border: 2px solid var(--colour-ink);
+    border-radius: var(--radius-button);
+    box-shadow: var(--shadow-button);
+  }
+
+  .language {
+    width: 34px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--colour-ink);
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .language.selected {
+    background: var(--colour-yellow);
+  }
+
+  .language + .language {
+    border-left: 2px solid var(--colour-ink);
+  }
+
+  .language:disabled {
+    color: var(--colour-disabled-ink);
+    cursor: not-allowed;
+  }
+
+  .language:focus-visible {
+    outline: 3px solid var(--colour-yellow);
+    outline-offset: -3px;
+  }
+
+  .new-room-button {
+    flex: 1;
+    display: grid;
+  }
+
+  @media (max-width: 350px) {
+    .new-room-button :global(.button) {
+      padding: 0 var(--spacing-14);
+      font-size: 16px;
+    }
+  }
+</style>

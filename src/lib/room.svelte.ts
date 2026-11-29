@@ -77,7 +77,7 @@ export class RoomError extends Error {
 
 export type RoomStatus = "idle" | "restoring" | "ready";
 
-const PLAYER_LIMIT = 6;
+export const PLAYER_LIMIT = 6;
 const NAME_STORAGE_KEY = "soclover.name";
 const ROOM_STORAGE_KEY = "soclover.roomId";
 const PLAYER_STORAGE_KEY = "soclover.playerId";

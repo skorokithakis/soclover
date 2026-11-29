@@ -1,0 +1,258 @@
+<script lang="ts">
+  import QRCode from "qrcode";
+  import { MINIMUM_PLAYERS, startGame } from "../actions";
+  import Button from "../components/Button.svelte";
+  import PageFrame from "../components/PageFrame.svelte";
+  import PlayerAvatar from "../components/PlayerAvatar.svelte";
+  import TopBar from "../components/TopBar.svelte";
+  import { leaveRoom, PLAYER_LIMIT, room } from "../room.svelte";
+
+  let showQrCode = $state(false);
+  let qrCodeUrl = $state("");
+  let busy = $state(false);
+
+  const players = $derived(room.players);
+  const canStart = $derived(players.length >= MINIMUM_PLAYERS);
+
+  $effect(() => {
+    const code = room.game?.code;
+    if (code === undefined) {
+      return;
+    }
+
+    const joinLink = `${window.location.origin}/#${code}`;
+    void QRCode.toDataURL(joinLink, { margin: 1, width: 240 }).then((url) => {
+      qrCodeUrl = url;
+    });
+  });
+
+  async function handleStart(): Promise<void> {
+    busy = true;
+    try {
+      await startGame();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function handleLeave(): Promise<void> {
+    busy = true;
+    try {
+      await leaveRoom();
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<PageFrame gap={14}>
+  <TopBar roomCode={room.game?.code ?? ""} />
+
+  <div class="code-card">
+    <div class="code-label">Room code</div>
+    <div class="code-value">{room.game?.code ?? ""}</div>
+    <div class="code-hint">Tell this code to the other players</div>
+  </div>
+
+  <div class="full-width">
+    <Button variant="secondary" onclick={() => (showQrCode = !showQrCode)}>
+      {showQrCode ? "Hide QR code" : "Show QR code"}
+    </Button>
+  </div>
+
+  {#if showQrCode}
+    <div class="qr-card">
+      {#if qrCodeUrl !== ""}
+        <img
+          class="qr-image"
+          src={qrCodeUrl}
+          alt={`QR code to join room ${room.game?.code ?? ""}`}
+          width="240"
+          height="240"
+        />
+      {/if}
+      <div class="qr-hint">Scan to join this room</div>
+    </div>
+  {/if}
+
+  <div class="players-header">
+    <div class="players-label">Players</div>
+    <div class="players-count">{players.length} of {PLAYER_LIMIT}</div>
+  </div>
+
+  <div class="player-list">
+    {#each players as player, index (player.id)}
+      <div class="player">
+        <PlayerAvatar name={player.name} colourIndex={index} size={34} />
+        <div class="player-name">{player.name}</div>
+
+        {#if player.id === room.host?.id}
+          <span class="tag host">Host</span>
+        {/if}
+        {#if player.id === room.playerId}
+          <span class="tag you">You</span>
+        {/if}
+      </div>
+    {/each}
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="footer">
+    {#if room.isHost}
+      <div class="start-game">
+        <Button
+          variant="primary"
+          disabled={busy || !canStart}
+          onclick={handleStart}
+        >
+          Start game
+        </Button>
+      </div>
+    {/if}
+
+    <Button variant="quiet" disabled={busy} onclick={handleLeave}>
+      Leave room
+    </Button>
+  </div>
+</PageFrame>
+
+<style>
+  .code-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-6);
+    padding: 16px;
+    background: var(--colour-yellow);
+    border: 2px solid var(--colour-ink);
+    border-radius: 20px;
+    box-shadow: 4px 4px 0 var(--colour-ink);
+  }
+
+  .code-label {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .code-value {
+    margin-right: -0.1em;
+    font-family: var(--font-display);
+    font-size: 60px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    line-height: 1;
+  }
+
+  .code-hint {
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .full-width {
+    display: grid;
+  }
+
+  .qr-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-8);
+    padding: var(--spacing-14);
+    background: var(--colour-surface);
+    border: 2px solid var(--colour-ink);
+    border-radius: 20px;
+    box-shadow: 4px 4px 0 var(--colour-ink);
+  }
+
+  .qr-image {
+    width: 100%;
+    max-width: 240px;
+    height: auto;
+  }
+
+  .qr-hint {
+    color: var(--colour-ink-secondary);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .players-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .players-label {
+    color: var(--colour-ink-secondary);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .players-count {
+    color: var(--colour-ink-secondary);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .player-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-8);
+  }
+
+  .player {
+    height: 52px;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-12);
+    padding: 0 var(--spacing-12);
+    background: var(--colour-surface);
+    border: 2px solid var(--colour-ink);
+    border-radius: var(--radius-card);
+  }
+
+  .player-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 17px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tag {
+    flex: none;
+    padding: 2px 10px;
+    background: var(--colour-surface);
+    border: 2px solid var(--colour-ink);
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .tag.host {
+    background: var(--colour-yellow);
+  }
+
+  .spacer {
+    flex-grow: 1;
+  }
+
+  .footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-6);
+  }
+
+  .start-game {
+    width: 100%;
+    display: grid;
+  }
+</style>

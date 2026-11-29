@@ -17,12 +17,14 @@
     "@fontsource/instrument-sans": "^5.3.0",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/playpen-sans": "^5.3.0",
-    "pocketbase": "^0.29.0"
+    "pocketbase": "^0.29.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
     "prettier": "^3.10.1",
     "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.59.2",

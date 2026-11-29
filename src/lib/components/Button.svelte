@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  type ButtonVariant = "primary" | "secondary";
+  type ButtonVariant = "primary" | "secondary" | "quiet";
   type ButtonSize = "regular" | "compact";
 
   interface Props {
@@ -27,6 +27,7 @@
   class="button"
   class:primary={variant === "primary"}
   class:compact={size === "compact"}
+  class:quiet={variant === "quiet"}
   {type}
   {disabled}
   {onclick}
@@ -73,6 +74,28 @@
     border-color: var(--colour-disabled-border);
     box-shadow: none;
     cursor: not-allowed;
+  }
+
+  /* A quiet action stays out of the way of the primary button that the screen centres on. */
+  .button.quiet {
+    width: auto;
+    height: auto;
+    padding: var(--spacing-6) var(--spacing-12);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: var(--colour-ink-secondary);
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .button.quiet:disabled {
+    background: transparent;
+    color: var(--colour-disabled-ink);
+    text-decoration: none;
   }
 
   .button:focus-visible {
