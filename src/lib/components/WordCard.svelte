@@ -135,8 +135,9 @@
       {/each}
 
       <div class="clover">
+        <!-- The owner asked for a larger clover: 32px on a 118px card. The words sit about 19px in from each edge, so above about 40px the clover would crowd them. -->
         <CloverMark
-          size="calc(var(--word-card-font-size, 12px) * 20 / 12)"
+          size="calc(var(--word-card-font-size, 12px) * 32 / 12)"
           colour="var(--colour-clover)"
         />
       </div>
