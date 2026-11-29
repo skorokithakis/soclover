@@ -24,7 +24,7 @@ import {
   type SlotIndex,
 } from "./rules";
 
-export const MINIMUM_PLAYERS = 3;
+export const MINIMUM_PLAYERS = 2;
 
 type DropTarget = SlotIndex | "pool" | null;
 
@@ -60,6 +60,15 @@ export async function startGame(): Promise<void> {
     });
   }
 
+  // A player can be deleted while the deals are on the wire. Only the dealt ids count here, because Play again leaves old cards on records and room.roundPlayers would treat them as this round's players.
+  const dealtPlayerIds = new Set(players.map((player) => player.id));
+  const remainingPlayers = room.players.filter((player) =>
+    dealtPlayerIds.has(player.id),
+  );
+  if (remainingPlayers.length < MINIMUM_PLAYERS) {
+    return;
+  }
+
   await updateGame({ phase: "clues" });
 }
 
@@ -83,6 +92,37 @@ export async function lockClues(clues: Clues): Promise<void> {
   await updatePlayer(player.id, {
     clues: trimClues(clues),
     clues_locked: true,
+  });
+}
+
+export async function continueWithoutPlayer(playerId: string): Promise<void> {
+  const game = room.game;
+  if (game === null || game.phase !== "clues") {
+    return;
+  }
+
+  const player = room.roundPlayers.find(
+    (candidate) => candidate.id === playerId,
+  );
+  if (
+    player === undefined ||
+    player.clues_locked ||
+    player.id === room.playerId
+  ) {
+    return;
+  }
+  // Clearing the cards takes the player out of the round, so the players left behind must still be enough to play the guess phase that follows.
+  if (room.roundPlayers.length - 1 < MINIMUM_PLAYERS) {
+    return;
+  }
+
+  await updatePlayer(player.id, {
+    cards: null,
+    clues: null,
+    clues_locked: false,
+    guess: null,
+    guess_state: "",
+    score: 0,
   });
 }
 

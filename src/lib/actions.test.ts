@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   room: {
     game: null as unknown,
     players: [] as unknown[],
+    playerId: null as string | null,
     get roundPlayers(): unknown[] {
       return this.players.filter(
         (player) => (player as { cards: unknown }).cards !== null,
@@ -27,6 +28,7 @@ vi.mock("./room.svelte", () => ({
 import {
   advanceToGuessWhenAllLocked,
   checkGuess,
+  continueWithoutPlayer,
   nextClover,
   startGame,
 } from "./actions";
@@ -87,6 +89,7 @@ beforeEach(() => {
     createPlayer("bbbbbbbbbbbbbbb"),
     createPlayer("ccccccccccccccc"),
   ];
+  mocks.room.playerId = "aaaaaaaaaaaaaaa";
 });
 
 describe("startGame", () => {
@@ -168,6 +171,61 @@ describe("advanceToGuessWhenAllLocked", () => {
       phase: "guess",
       current_index: 0,
     });
+  });
+});
+
+describe("continueWithoutPlayer", () => {
+  beforeEach(() => {
+    mocks.room.game = { ...game, phase: "clues" };
+    mocks.room.players = [
+      createPlayer("aaaaaaaaaaaaaaa", true),
+      createPlayer("bbbbbbbbbbbbbbb", true),
+      createPlayer("ccccccccccccccc", true),
+    ];
+  });
+
+  it("clears the player's round data when enough players remain", async () => {
+    await continueWithoutPlayer("bbbbbbbbbbbbbbb");
+
+    expect(mocks.updatePlayer).toHaveBeenCalledWith("bbbbbbbbbbbbbbb", {
+      cards: null,
+      clues: null,
+      clues_locked: false,
+      guess: null,
+      guess_state: "",
+      score: 0,
+    });
+  });
+
+  it("does nothing when the change would leave fewer than the minimum players", async () => {
+    mocks.room.players = [
+      createPlayer("aaaaaaaaaaaaaaa", true),
+      createPlayer("bbbbbbbbbbbbbbb", true),
+    ];
+
+    await continueWithoutPlayer("bbbbbbbbbbbbbbb");
+
+    expect(mocks.updatePlayer).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a player who has already locked clues", async () => {
+    const locked = createPlayer("bbbbbbbbbbbbbbb", true);
+    locked.clues_locked = true;
+    mocks.room.players = [
+      createPlayer("aaaaaaaaaaaaaaa", true),
+      locked,
+      createPlayer("ccccccccccccccc", true),
+    ];
+
+    await continueWithoutPlayer("bbbbbbbbbbbbbbb");
+
+    expect(mocks.updatePlayer).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for the local player", async () => {
+    await continueWithoutPlayer("aaaaaaaaaaaaaaa");
+
+    expect(mocks.updatePlayer).not.toHaveBeenCalled();
   });
 });
 

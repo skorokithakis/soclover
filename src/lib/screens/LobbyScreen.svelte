@@ -2,17 +2,33 @@
   import QRCode from "qrcode";
   import { MINIMUM_PLAYERS, startGame } from "../actions";
   import Button from "../components/Button.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
-  import { leaveRoom, PLAYER_LIMIT, room } from "../room.svelte";
+  import {
+    leaveRoom,
+    PLAYER_LIMIT,
+    removePlayer,
+    room,
+    type PlayerRecord,
+  } from "../room.svelte";
 
   let showQrCode = $state(false);
   let qrCodeUrl = $state("");
   let busy = $state(false);
+  let removingPlayer = $state<PlayerRecord | null>(null);
 
   const players = $derived(room.players);
   const canStart = $derived(players.length >= MINIMUM_PLAYERS);
+
+  // A delete event can remove the chosen player while the dialog is open, and the dialog must not offer to remove a row that is already gone.
+  $effect(() => {
+    const target = removingPlayer;
+    if (target !== null && !players.some((player) => player.id === target.id)) {
+      removingPlayer = null;
+    }
+  });
 
   $effect(() => {
     const code = room.game?.code;
@@ -39,6 +55,21 @@
     busy = true;
     try {
       await leaveRoom();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function handleRemove(): Promise<void> {
+    const player = removingPlayer;
+    if (player === null) {
+      return;
+    }
+    // Close first so a second tap cannot start another delete, and so the dialog does not wait for the network.
+    removingPlayer = null;
+    busy = true;
+    try {
+      await removePlayer(player.id);
     } finally {
       busy = false;
     }
@@ -92,6 +123,15 @@
         {#if player.id === room.playerId}
           <span class="tag you">You</span>
         {/if}
+        {#if player.id !== room.playerId}
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onclick={() => (removingPlayer = player)}
+          >
+            Remove
+          </Button>
+        {/if}
       </div>
     {/each}
   </div>
@@ -116,6 +156,17 @@
     </Button>
   </div>
 </PageFrame>
+
+{#if removingPlayer !== null}
+  <ConfirmDialog
+    title={`Remove ${removingPlayer.name}?`}
+    message="They will leave the room and can join again with the same name."
+    confirmLabel="Remove"
+    cancelLabel="Cancel"
+    onconfirm={handleRemove}
+    oncancel={() => (removingPlayer = null)}
+  />
+{/if}
 
 <style>
   .code-card {

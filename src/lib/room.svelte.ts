@@ -216,6 +216,14 @@ export async function leaveRoom(): Promise<void> {
   await resetSession();
 }
 
+// Removing another player keeps this session, unlike leaveRoom. The delete event from the server removes the row here and on every other client, and ends the session of the player who was removed.
+export async function removePlayer(playerId: string): Promise<void> {
+  const game = requireGame();
+  await pb
+    .collection<PlayerRecord>("soclover_players")
+    .delete(playerId, { headers: { "X-Room-Id": game.id } });
+}
+
 export async function updateGame(change: GameUpdate): Promise<GameRecord> {
   const game = requireGame();
   const identity = sessionIdentity;
@@ -274,13 +282,20 @@ function getPlayerWriteQueue(
   const identity = sessionIdentity;
   const queue = new PlayerWriteQueue<PlayerUpdate, PlayerRecord>({
     write: (change) => writePlayerRecord(playerId, change),
+    // A delete event removes this queue and the player row, so a write response that arrives afterwards must not put the player back on screen.
     apply: (record) => {
-      if (identity === sessionIdentity) {
+      if (
+        identity === sessionIdentity &&
+        playerWriteQueues.get(playerId) === queue
+      ) {
         applyServerPlayer(record);
       }
     },
     onDrain: ({ skippedEvent, error }) => {
-      if (identity !== sessionIdentity) {
+      if (
+        identity !== sessionIdentity ||
+        playerWriteQueues.get(playerId) !== queue
+      ) {
         return;
       }
       // A failed write leaves the preview ahead of the server. A skipped event means another player changed the record while the queue was busy. Both cases need one read of the stored record.

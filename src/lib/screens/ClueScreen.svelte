@@ -1,17 +1,20 @@
 <script lang="ts">
   import {
     advanceToGuessWhenAllLocked,
+    continueWithoutPlayer,
     lockClues,
+    MINIMUM_PLAYERS,
     saveClues,
   } from "../actions";
   import Button from "../components/Button.svelte";
   import CloverBoard from "../components/CloverBoard.svelte";
   import ClueLeaf from "../components/ClueLeaf.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
   import WordCard from "../components/WordCard.svelte";
-  import { room } from "../room.svelte";
+  import { room, type PlayerRecord } from "../room.svelte";
   import {
     countFilledClues,
     MAX_CLUE_LENGTH,
@@ -43,6 +46,7 @@
   let draftClues = $state<Clues>(["", "", "", ""]);
   let busy = $state(false);
   let initializedPlayerId: string | null = null;
+  let continuingPlayer = $state<PlayerRecord | null>(null);
 
   const localPlayer = $derived(room.localPlayer);
   const roundPlayers = $derived(room.roundPlayers);
@@ -55,6 +59,25 @@
   const lockedCount = $derived(
     roundPlayers.filter((player) => player.clues_locked).length,
   );
+  // Mirrors the action's guard so the control only appears when the room can really afford to drop the player.
+  const continueCandidates = $derived(
+    roundPlayers.length - 1 >= MINIMUM_PLAYERS
+      ? roundPlayers.filter(
+          (player) => !player.clues_locked && player.id !== room.playerId,
+        )
+      : [],
+  );
+
+  // Locking, leaving the round, or a drop below the minimum all remove the target from the candidates while the dialog may still be open.
+  $effect(() => {
+    const target = continuingPlayer;
+    if (
+      target !== null &&
+      !continueCandidates.some((player) => player.id === target.id)
+    ) {
+      continuingPlayer = null;
+    }
+  });
 
   // A reload must start from the saved clues, but a server event after that must not replace text that is being typed. The player id is the marker that this screen now owns the draft.
   $effect(() => {
@@ -116,6 +139,21 @@
     busy = true;
     try {
       await lockClues(snapshotClues());
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function handleContinue(): Promise<void> {
+    const player = continuingPlayer;
+    if (player === null) {
+      return;
+    }
+    // Close first so a second tap cannot fire the action twice, and so the dialog does not wait for the network.
+    continuingPlayer = null;
+    busy = true;
+    try {
+      await continueWithoutPlayer(player.id);
     } finally {
       busy = false;
     }
@@ -217,6 +255,20 @@
     </div>
   </div>
 
+  {#if continueCandidates.length > 0}
+    <div class="continue-actions">
+      {#each continueCandidates as player (player.id)}
+        <Button
+          variant="quiet"
+          disabled={busy}
+          onclick={() => (continuingPlayer = player)}
+        >
+          Continue without {player.name}
+        </Button>
+      {/each}
+    </div>
+  {/if}
+
   <div class="lock-action">
     {#if locked}
       <Button variant="primary" disabled>Waiting for the other players</Button>
@@ -231,6 +283,17 @@
     {/if}
   </div>
 </PageFrame>
+
+{#if continuingPlayer !== null}
+  <ConfirmDialog
+    title={`Continue without ${continuingPlayer.name}?`}
+    message="They will sit out the rest of this round."
+    confirmLabel="Continue without"
+    cancelLabel="Cancel"
+    onconfirm={handleContinue}
+    oncancel={() => (continuingPlayer = null)}
+  />
+{/if}
 
 <style>
   .intro {
@@ -295,6 +358,12 @@
     color: var(--colour-ink-secondary);
     font-size: 13px;
     font-weight: 600;
+  }
+
+  .continue-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-6);
   }
 
   .lock-action {
