@@ -83,6 +83,8 @@
   }
 
   // The shadow is a drop-shadow on a wrapper in the tilted face's coordinates: it follows the card's outline as the card turns, while its offset stays in the face's frame. A box-shadow on the turning card would swing its offset around with the quarter turn, and a shadow on the untilted outer element stayed square and showed as a detached dark edge behind a tilted card. Multiplying the 3px offset by the inverse of the screen rotation plus the tilt keeps it pointing down and right after the board turns or the card tilts.
+  //
+  // The angle also goes to CSS as a registered <angle>, so the offset can be computed with cos()/sin() and transitioned in step with the board's 250ms turn. The numbers below stay as a fallback for browsers that cannot parse the trig functions, and keep the old jumping shadow there instead of no shadow at all. The angle accumulates rather than wrapping to 0-359deg, so the transition never takes the long way round.
   const shadowRadians = $derived(((shadowRotation + tilt) * Math.PI) / 180);
   const shadowOffsetX = $derived(
     Math.cos(shadowRadians) + Math.sin(shadowRadians),
@@ -121,8 +123,11 @@
   {onpointerdown}
 >
   <div class="face" style:transform={`rotate(${tilt}deg)`}>
-    <!-- The wrapper carries the shadow so it can sit in the tilted face's coordinates and stay outside the turning card. -->
-    <div class="turn-frame">
+    <!-- The wrapper carries the shadow so it can sit in the tilted face's coordinates and stay outside the turning card. The angle is set here rather than on .word-card because the registered property does not inherit. -->
+    <div
+      class="turn-frame"
+      style:--card-shadow-angle={`${shadowRotation + tilt}deg`}
+    >
       <div class="turn" style:transform={`rotate(${animatedTurn}deg)`}>
         {#each edges as edge (edge.name)}
           <div
@@ -214,17 +219,42 @@
     transition: transform 250ms ease;
   }
 
-  /* The wrapping layer is where the shadow lives, so the shadow can follow the turning card's outline without rotating with it. No transition on the filter: interpolating the offset while the card turns would make the shadow drift. */
+  /* Registered so the browser can interpolate the angle during the board's 250ms turn. Without the registration the var() would keep today's number, but still jump when the turn starts. */
+  @property --card-shadow-angle {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+  }
+
+  /* The wrapping layer is where the shadow lives, so the shadow can follow the turning card's outline without rotating with it. The numeric filter stays as the fallback, so a browser that cannot parse cos()/sin() keeps the old shadow instead of losing it entirely. */
   .turn-frame {
+    --card-shadow-scale: calc(var(--word-card-font-size, 12px) * 3 / 12);
     position: absolute;
     inset: 0;
     filter: drop-shadow(
-      calc(var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-x, 1))
-        calc(
-          var(--word-card-font-size, 12px) * 3 / 12 * var(--card-shadow-y, 1)
-        )
-        0 var(--colour-ink)
+      calc(var(--card-shadow-scale) * var(--card-shadow-x, 1))
+        calc(var(--card-shadow-scale) * var(--card-shadow-y, 1)) 0
+        var(--colour-ink)
     );
+    /* Matches CloverBoard's turn, so the shadow stays at the screen's bottom right throughout the animation. */
+    transition: --card-shadow-angle 250ms ease;
+  }
+
+  /* The trig filter cannot sit after the fallback in the same rule: the Lightning CSS transform run by the build removes the first of two declarations for the same property, which would drop the fallback from the bundle. A feature query keeps both declarations, and states the support check outright instead of relying on parse order. */
+  @supports (filter: drop-shadow(calc(cos(0deg) * 1px) 0 0 black)) {
+    .turn-frame {
+      filter: drop-shadow(
+        calc(
+            cos(var(--card-shadow-angle, 0deg)) * var(--card-shadow-scale) +
+              sin(var(--card-shadow-angle, 0deg)) * var(--card-shadow-scale)
+          )
+          calc(
+            cos(var(--card-shadow-angle, 0deg)) * var(--card-shadow-scale) -
+              sin(var(--card-shadow-angle, 0deg)) * var(--card-shadow-scale)
+          )
+          0 var(--colour-ink)
+      );
+    }
   }
 
   .turn {
@@ -239,6 +269,7 @@
   @media (prefers-reduced-motion: reduce) {
     .face,
     .turn,
+    .turn-frame,
     .mark {
       transition: none;
     }
