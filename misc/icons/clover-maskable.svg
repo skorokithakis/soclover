@@ -1,10 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <!--
     Full-bleed source for the maskable and apple-touch icons. The clover is
-    the favicon's clover scaled to 80%, because a maskable icon only guarantees
-    the centre circle of radius 40% of the size and the favicon's clover reaches
-    48% from the centre, so Android's mask would clip it. At these coordinates
-    the clover's furthest point is 38% from the centre.
+    the favicon's clover scaled to about 61%, so it spans 50% of the icon
+    width (x and y from 6 to 18). A maskable icon only guarantees the centre
+    circle of radius 40% of the size, so the favicon's clover (48% from the
+    centre) would be clipped. An earlier 80% scale (65% of the width) fitted
+    the mask but looked too big on an Android home screen next to other apps,
+    which usually keep their logo at about half the icon width. At these
+    coordinates the clover's furthest point is 29% from the centre. The
+    "any" icons still use the larger favicon clover on purpose: Android
+    Chrome shows the maskable icon, so the owner chose not to add a separate
+    source for icons that their phone does not use.
 
     Rasterised once, not at build time (density makes the 24 unit viewBox
     render at the exact output size, so it is not upscaled from a tiny bitmap):
@@ -14,8 +20,8 @@
       magick -background none -density 2048 misc/icons/clover-maskable.svg -resize 180x180 -depth 8 -strip public/apple-touch-icon.png
   -->
   <rect width="24" height="24" fill="#D3EFD9" />
-  <circle cx="8.8" cy="8.8" r="4.64" fill="#17A455" />
-  <circle cx="15.2" cy="8.8" r="4.64" fill="#17A455" />
-  <circle cx="8.8" cy="15.2" r="4.64" fill="#17A455" />
-  <circle cx="15.2" cy="15.2" r="4.64" fill="#17A455" />
+  <circle cx="9.551" cy="9.551" r="3.551" fill="#17A455" />
+  <circle cx="14.449" cy="9.551" r="3.551" fill="#17A455" />
+  <circle cx="9.551" cy="14.449" r="3.551" fill="#17A455" />
+  <circle cx="14.449" cy="14.449" r="3.551" fill="#17A455" />
 </svg>
