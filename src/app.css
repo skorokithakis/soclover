@@ -64,13 +64,11 @@
   --radius-card: 14px;
   --radius-button: 16px;
   --radius-board: 26px;
-  --radius-phone: 28px;
   --radius-pill: 999px;
 
   --shadow-card: 3px 3px 0 var(--colour-ink);
   --shadow-button: 3px 3px 0 var(--colour-ink);
   --shadow-button-primary: 4px 4px 0 var(--colour-ink);
-  --shadow-phone: 6px 6px 0 var(--colour-ink);
 
   --spacing-5: 5px;
   --spacing-6: 6px;
@@ -81,6 +79,30 @@
   --spacing-14: 14px;
   --spacing-20: 20px;
   --spacing-24: 24px;
+
+  /* The page frame leaves 15px of padding on each side, so this is the full content width below 390px. */
+  --board-size: min(360px, calc(100vw - 30px));
+  /* A phone pool card is 108/118 of a board card, and explicit cards keep the 12px word size of a phone board. */
+  --pool-card-size: 108px;
+  --word-font-cap: 12px;
+}
+
+@media (min-width: 1000px) {
+  :root {
+    /*
+      The board grows with the window but has to leave the guess screen's right column room for three pool cards per row and two rows under its fixed content. The board cards are 118/360 of the board and the pool cards 108/360, so three pool cards and their gaps take 0.9 of the board plus 26px, and two rows take 0.6 of the board. The width term also subtracts the 48px page padding, the 24px column gap, those 26px and about 24px of scrollbar slack. The height terms leave 96px for the page padding and the top bar. The second one also leaves room for the guess column's fixed content, tuned so the main action sits just above the page edge at 650px.
+    */
+    --board-size: max(
+      360px,
+      min(
+        calc(100dvh - 96px),
+        calc((100vw - 130px) / 1.9),
+        calc((100dvh - 337px) / 0.6)
+      )
+    );
+    --pool-card-size: calc(var(--board-size) * 108 / 360);
+    --word-font-cap: calc(var(--board-size) * 12 / 360);
+  }
 }
 
 *,

@@ -75,82 +75,88 @@
   }
 </script>
 
-<PageFrame gap={14}>
-  <TopBar roomCode={room.game?.code ?? ""} />
+<PageFrame layout="fixed" gap={14}>
+  {#snippet topBar()}
+    <TopBar roomCode={room.game?.code ?? ""} />
+  {/snippet}
 
-  <div class="code-card">
-    <div class="code-label">Room code</div>
-    <div class="code-value">{room.game?.code ?? ""}</div>
-    <div class="code-hint">Tell this code to the other players</div>
-    <Button variant="secondary" size="compact" onclick={handleTransmit}>
-      Transmit
-    </Button>
-  </div>
-
-  <div class="full-width">
-    <Button variant="secondary" onclick={() => (showQrCode = !showQrCode)}>
-      {showQrCode ? "Hide QR code" : "Show QR code"}
-    </Button>
-  </div>
-
-  {#if showQrCode}
-    <div class="qr-card">
-      {#if qrCodeUrl !== ""}
-        <img
-          class="qr-image"
-          src={qrCodeUrl}
-          alt={`QR code to join room ${room.game?.code ?? ""}`}
-          width="240"
-          height="240"
-        />
-      {/if}
-      <div class="qr-hint">Scan to join this room</div>
-    </div>
-  {/if}
-
-  <div class="players-header">
-    <div class="players-label">Players</div>
-    <div class="players-count">{players.length} of {PLAYER_LIMIT}</div>
-  </div>
-
-  <div class="player-list">
-    {#each players as player, index (player.id)}
-      <div class="player">
-        <PlayerAvatar name={player.name} colourIndex={index} size={34} />
-        <div class="player-name">{player.name}</div>
-
-        {#if player.id === room.host?.id}
-          <span class="tag host">Host</span>
-        {/if}
-        {#if player.id === room.playerId}
-          <span class="tag you">You</span>
-        {/if}
-        {#if player.id !== room.playerId}
-          <Button
-            variant="quiet"
-            disabled={busy}
-            onclick={() => (removingPlayer = player)}
-          >
-            Remove
-          </Button>
-        {/if}
-      </div>
-    {/each}
-  </div>
-
-  <div class="spacer"></div>
-
-  {#if room.isHost}
-    <div class="start-game">
-      <Button
-        variant="primary"
-        disabled={busy || !canStart}
-        onclick={handleStart}
-      >
-        Start game
+  {#snippet stage()}
+    <div class="code-card">
+      <div class="code-label">Room code</div>
+      <div class="code-value">{room.game?.code ?? ""}</div>
+      <div class="code-hint">Tell this code to the other players</div>
+      <Button variant="secondary" size="compact" onclick={handleTransmit}>
+        Transmit
       </Button>
     </div>
-  {/if}
+
+    <div class="full-width">
+      <Button variant="secondary" onclick={() => (showQrCode = !showQrCode)}>
+        {showQrCode ? "Hide QR code" : "Show QR code"}
+      </Button>
+    </div>
+
+    {#if showQrCode}
+      <div class="qr-card">
+        {#if qrCodeUrl !== ""}
+          <img
+            class="qr-image"
+            src={qrCodeUrl}
+            alt={`QR code to join room ${room.game?.code ?? ""}`}
+            width="240"
+            height="240"
+          />
+        {/if}
+        <div class="qr-hint">Scan to join this room</div>
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet rest()}
+    <div class="players-header">
+      <div class="players-label">Players</div>
+      <div class="players-count">{players.length} of {PLAYER_LIMIT}</div>
+    </div>
+
+    <div class="player-list">
+      {#each players as player, index (player.id)}
+        <div class="player">
+          <PlayerAvatar name={player.name} colourIndex={index} size={34} />
+          <div class="player-name">{player.name}</div>
+
+          {#if player.id === room.host?.id}
+            <span class="tag host">Host</span>
+          {/if}
+          {#if player.id === room.playerId}
+            <span class="tag you">You</span>
+          {/if}
+          {#if player.id !== room.playerId}
+            <Button
+              variant="quiet"
+              disabled={busy}
+              onclick={() => (removingPlayer = player)}
+            >
+              Remove
+            </Button>
+          {/if}
+        </div>
+      {/each}
+    </div>
+
+    <div class="spacer"></div>
+
+    {#if room.isHost}
+      <div class="start-game">
+        <Button
+          variant="primary"
+          disabled={busy || !canStart}
+          onclick={handleStart}
+        >
+          Start game
+        </Button>
+      </div>
+    {/if}
+  {/snippet}
 </PageFrame>
 
 {#if removingPlayer !== null}

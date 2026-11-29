@@ -1,23 +1,67 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  interface Props {
-    children: Snippet;
+  interface BaseProps {
+    children?: Snippet;
+    topBar?: Snippet;
+    stage?: Snippet;
+    rest?: Snippet;
     gap?: number;
   }
 
-  let { children, gap = 16 }: Props = $props();
+  // "board" sizes the columns from the clover board; "fixed" gives two phone-width columns for screens without a board. The fixed grid has no lead area, so a lead snippet would create an implicit third column; only the board layout can take one.
+  type Props = BaseProps &
+    (
+      | { layout?: "board"; lead?: Snippet }
+      | { layout: "fixed"; lead?: undefined }
+    );
+
+  let {
+    children,
+    topBar,
+    lead,
+    stage,
+    rest,
+    layout = "board",
+    gap = 16,
+  }: Props = $props();
+
+  const grouped = $derived(
+    lead !== undefined || stage !== undefined || rest !== undefined,
+  );
 </script>
 
 <main class="page">
-  <div class="screen" style:--screen-gap={`${gap}px`}>
-    {@render children()}
+  <div
+    class="screen"
+    class:grouped
+    class:layout-fixed={layout === "fixed"}
+    style:--screen-gap={`${gap}px`}
+  >
+    {#if grouped}
+      {#if topBar !== undefined}
+        <div class="bar">{@render topBar()}</div>
+      {/if}
+      {#if lead !== undefined}
+        <div class="lead">{@render lead()}</div>
+      {/if}
+      {#if stage !== undefined}
+        <div class="stage">{@render stage()}</div>
+      {/if}
+      {#if rest !== undefined}
+        <div class="rest">{@render rest()}</div>
+      {/if}
+    {:else}
+      {@render children?.()}
+    {/if}
   </div>
 </main>
 
 <style>
   .page {
     min-height: 100dvh;
+    /* The turning board's corners reach past its box and briefly make the document taller, which flashes a scroll bar and shifts the centred layout. Clipping at the page, not at the stage, lets the board reach beyond the stage during the turn without making the document larger. It is clip rather than hidden so the page does not become a scroll container. */
+    overflow: clip;
     background: var(--colour-page);
     color: var(--colour-ink);
     font-family: var(--font-body);
@@ -32,34 +76,72 @@
     display: flex;
     flex-direction: column;
     gap: var(--screen-gap);
-    /* A visible scrollbar would eat into the 360px board when the frame has a fixed height. */
-    scrollbar-width: none;
   }
 
-  .screen::-webkit-scrollbar {
-    display: none;
+  /* The wrappers stay out of the way on a phone, so the groups' children keep their places in the one column. */
+  .bar,
+  .lead,
+  .stage,
+  .rest {
+    display: contents;
   }
 
-  @media (min-width: 700px) {
-    .page {
-      display: flex;
-      justify-content: center;
-      align-items: center;
+  @media (min-width: 1000px) {
+    /* Grouped screens split the page into a stage on the left and a right column. A screen without groups keeps the base phone column in the middle of the page. */
+    .screen.grouped {
+      /* The board and the three pool cards in the right column, with the page padding, the column gap and the pool gaps. The extra room keeps the pool from wrapping on a fraction of a pixel. */
+      max-width: calc(var(--board-size) * 1.9 + 106px);
       padding: var(--spacing-24);
-      background: var(--colour-board);
+      display: grid;
+      grid-template-columns: var(--board-size) minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas:
+        "bar bar"
+        "stage lead"
+        "stage rest";
+      column-gap: var(--spacing-24);
+      row-gap: var(--screen-gap);
     }
 
-    .screen {
-      width: 394px;
-      max-width: none;
-      height: 848px;
-      min-height: 0;
-      margin: 0;
-      overflow-y: auto;
-      background: var(--colour-page);
-      border: 2px solid var(--colour-ink);
-      border-radius: var(--radius-phone);
-      box-shadow: var(--shadow-phone);
+    /* Screens without a board get two phone-width columns that do not grow with the window. Their right side sits in one group, so a lead group is not needed. */
+    .screen.grouped.layout-fixed {
+      width: max-content;
+      max-width: 100%;
+      grid-template-columns: repeat(2, 390px);
+      grid-template-rows: auto auto;
+      grid-template-areas:
+        "bar bar"
+        "stage rest";
+      /* The rows and columns keep their content height, so the top bar sits at the top and a short list does not leave the buttons at the bottom of the window. */
+      align-content: start;
+      align-items: start;
+    }
+
+    .bar {
+      grid-area: bar;
+      display: block;
+    }
+
+    /* Each group is its own flex column with the gap of the phone column, so its children keep their spacing, and a growing spacer or an automatic top margin still pins the main action to the bottom of the right column. */
+    .lead,
+    .stage,
+    .rest {
+      display: flex;
+      flex-direction: column;
+      gap: var(--screen-gap);
+      min-width: 0;
+    }
+
+    .stage {
+      grid-area: stage;
+    }
+
+    .lead {
+      grid-area: lead;
+    }
+
+    .rest {
+      grid-area: rest;
     }
   }
 </style>

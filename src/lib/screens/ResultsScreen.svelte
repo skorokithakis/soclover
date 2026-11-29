@@ -62,53 +62,62 @@
   }
 </script>
 
-<PageFrame gap={14}>
-  <TopBar roomCode={room.game?.code ?? ""} />
+<PageFrame layout="fixed" gap={14}>
+  {#snippet topBar()}
+    <TopBar roomCode={room.game?.code ?? ""} />
+  {/snippet}
 
-  <div class="team-card">
-    <div class="team-summary">
-      <h1>Team score</h1>
-      <div class="team-detail">
-        {roundPlayers.length}
-        {roundPlayers.length === 1 ? "clover" : "clovers"}, {FIRST_CHECK_SCORE}
-        points each
+  {#snippet stage()}
+    <div class="team-card">
+      <div class="team-summary">
+        <h1>Team score</h1>
+        <div class="team-detail">
+          {roundPlayers.length}
+          {roundPlayers.length === 1 ? "clover" : "clovers"}, {FIRST_CHECK_SCORE}
+          points each
+        </div>
+      </div>
+      <div class="team-points">
+        <span class="team-score">{teamScore}</span>
+        <span class="team-maximum">of {maximumScore}</span>
       </div>
     </div>
-    <div class="team-points">
-      <span class="team-score">{teamScore}</span>
-      <span class="team-maximum">of {maximumScore}</span>
-    </div>
-  </div>
+  {/snippet}
 
-  <div class="player-list">
-    {#each roundPlayers as player, index (player.id)}
-      <div class="player">
-        <PlayerAvatar name={player.name} colourIndex={index} size={34} />
-        <div class="player-detail">
-          <div class="player-heading">
-            <span class="player-name">{player.name}</span>
-            {#if player.score === FIRST_CHECK_SCORE}
-              <span class="first-try-tag">First try</span>
-            {/if}
+  {#snippet rest()}
+    <div class="player-list">
+      {#each roundPlayers as player, index (player.id)}
+        <div class="player">
+          <PlayerAvatar name={player.name} colourIndex={index} size={34} />
+          <div class="player-detail">
+            <div class="player-heading">
+              <span class="player-name">{player.name}</span>
+              {#if player.score === FIRST_CHECK_SCORE}
+                <span class="first-try-tag">First try</span>
+              {/if}
+            </div>
+            <div class="player-clues">{cluesText(player.clues)}</div>
           </div>
-          <div class="player-clues">{cluesText(player.clues)}</div>
+          <div
+            class="points"
+            class:perfect={player.score === FIRST_CHECK_SCORE}
+          >
+            {player.score}
+          </div>
         </div>
-        <div class="points" class:perfect={player.score === FIRST_CHECK_SCORE}>
-          {player.score}
-        </div>
-      </div>
-    {/each}
-  </div>
+      {/each}
+    </div>
 
-  <div class="spacer"></div>
+    <div class="spacer"></div>
 
-  <Button variant="primary" disabled={busy} onclick={handlePlayAgain}>
-    Play again
-  </Button>
-  <!-- The top bar exit icon leaves from every screen, and the lobby lost its own Leave button for that reason. The owner kept this one on purpose: at the end of a game, play again and leave are the two real choices, so both stay large here. -->
-  <Button variant="secondary" disabled={busy} onclick={handleLeave}>
-    Leave room
-  </Button>
+    <Button variant="primary" disabled={busy} onclick={handlePlayAgain}>
+      Play again
+    </Button>
+    <!-- The top bar exit icon leaves from every screen, and the lobby lost its own Leave button for that reason. The owner kept this one on purpose: at the end of a game, play again and leave are the two real choices, so both stay large here. -->
+    <Button variant="secondary" disabled={busy} onclick={handleLeave}>
+      Leave room
+    </Button>
+  {/snippet}
 </PageFrame>
 
 <style>

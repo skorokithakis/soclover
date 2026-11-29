@@ -41,8 +41,6 @@
 
 <style>
   .board {
-    /* The page frame leaves 15px of padding on each side, so this is the full content width below 390px. */
-    --board-size: min(360px, calc(100vw - 30px));
     --word-card-size: calc(var(--board-size) * 118 / 360);
     --word-card-font-size: calc(var(--board-size) * 12 / 360);
     width: var(--board-size);

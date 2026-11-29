@@ -189,98 +189,108 @@
 {/snippet}
 
 <PageFrame>
-  <TopBar roomCode={room.game?.code ?? ""} />
+  {#snippet topBar()}
+    <TopBar roomCode={room.game?.code ?? ""} />
+  {/snippet}
 
-  <div class="intro">
-    <h1>Write your clues</h1>
-    <p>Write one word that connects the two words on each side.</p>
-  </div>
+  {#snippet lead()}
+    <div class="intro">
+      <h1>Write your clues</h1>
+      <p>Write one word that connects the two words on each side.</p>
+    </div>
+  {/snippet}
 
-  <div class="board-row">
-    <CloverBoard rotation={boardRotation}>
-      {#snippet slots()}
-        {#each answerCards as card, slotIndex (slotIndex)}
-          <WordCard
-            words={wordsForCard(card)}
-            outerEdges={OUTER_EDGES_BY_SLOT[slotIndex]}
-            shadowRotation={boardRotation}
+  {#snippet stage()}
+    <div class="board-row">
+      <CloverBoard rotation={boardRotation}>
+        {#snippet slots()}
+          {#each answerCards as card, slotIndex (slotIndex)}
+            <WordCard
+              words={wordsForCard(card)}
+              outerEdges={OUTER_EDGES_BY_SLOT[slotIndex]}
+              shadowRotation={boardRotation}
+            />
+          {/each}
+        {/snippet}
+
+        {#snippet topLeaf()}{@render clueLeaf(0)}{/snippet}
+        {#snippet rightLeaf()}{@render clueLeaf(1)}{/snippet}
+        {#snippet bottomLeaf()}{@render clueLeaf(2)}{/snippet}
+        {#snippet leftLeaf()}{@render clueLeaf(3)}{/snippet}
+      </CloverBoard>
+    </div>
+  {/snippet}
+
+  {#snippet rest()}
+    <div class="turn-row">
+      <Button variant="secondary" size="compact" onclick={turnBoard}>
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M20 12a8 8 0 1 1-2.6-5.9"></path>
+          <path d="M20 3v5h-5"></path>
+        </svg>
+        Turn board
+      </Button>
+      <div class="turn-hint">Turn the board to read and write each side.</div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div class="players-row">
+      <div class="avatars">
+        {#each roundPlayers as player, index (player.id)}
+          <PlayerAvatar
+            name={player.name}
+            colourIndex={index}
+            size={36}
+            showTick={player.clues_locked}
           />
         {/each}
-      {/snippet}
-
-      {#snippet topLeaf()}{@render clueLeaf(0)}{/snippet}
-      {#snippet rightLeaf()}{@render clueLeaf(1)}{/snippet}
-      {#snippet bottomLeaf()}{@render clueLeaf(2)}{/snippet}
-      {#snippet leftLeaf()}{@render clueLeaf(3)}{/snippet}
-    </CloverBoard>
-  </div>
-
-  <div class="turn-row">
-    <Button variant="secondary" size="compact" onclick={turnBoard}>
-      <svg
-        aria-hidden="true"
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M20 12a8 8 0 1 1-2.6-5.9"></path>
-        <path d="M20 3v5h-5"></path>
-      </svg>
-      Turn board
-    </Button>
-    <div class="turn-hint">Turn the board to read and write each side.</div>
-  </div>
-
-  <div class="spacer"></div>
-
-  <div class="players-row">
-    <div class="avatars">
-      {#each roundPlayers as player, index (player.id)}
-        <PlayerAvatar
-          name={player.name}
-          colourIndex={index}
-          size={36}
-          showTick={player.clues_locked}
-        />
-      {/each}
+      </div>
+      <div class="finished-count">
+        {lockedCount} of {roundPlayers.length} finished
+      </div>
     </div>
-    <div class="finished-count">
-      {lockedCount} of {roundPlayers.length} finished
-    </div>
-  </div>
 
-  {#if continueCandidates.length > 0}
-    <div class="continue-actions">
-      {#each continueCandidates as player (player.id)}
-        <Button
-          variant="quiet"
-          disabled={busy}
-          onclick={() => (continuingPlayer = player)}
-        >
-          Continue without {player.name}
-        </Button>
-      {/each}
-    </div>
-  {/if}
-
-  <div class="lock-action">
-    {#if locked}
-      <Button variant="primary" disabled>Waiting for the other players</Button>
-    {:else}
-      <Button
-        variant="primary"
-        disabled={busy || filledCount < 4}
-        onclick={handleLock}
-      >
-        Lock my clues ({filledCount} of 4)
-      </Button>
+    {#if continueCandidates.length > 0}
+      <div class="continue-actions">
+        {#each continueCandidates as player (player.id)}
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onclick={() => (continuingPlayer = player)}
+          >
+            Continue without {player.name}
+          </Button>
+        {/each}
+      </div>
     {/if}
-  </div>
+
+    <div class="lock-action">
+      {#if locked}
+        <Button variant="primary" disabled>
+          Waiting for the other players
+        </Button>
+      {:else}
+        <Button
+          variant="primary"
+          disabled={busy || filledCount < 4}
+          onclick={handleLock}
+        >
+          Lock my clues ({filledCount} of 4)
+        </Button>
+      {/if}
+    </div>
+  {/snippet}
 </PageFrame>
 
 {#if continuingPlayer !== null}

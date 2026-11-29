@@ -21,8 +21,8 @@
     tilt?: number;
     /** The clockwise quarter turn of the whole card, including its words. */
     turn?: CardTurn;
-    /** Explicit size in pixels; otherwise the card takes its container's size. */
-    size?: number;
+    /** Explicit size in pixels or as a CSS length; otherwise the card takes its container's size. */
+    size?: number | string;
     /** The edges that face away from the clover and carry the words being clued. */
     outerEdges?: readonly CardEdge[];
     showTick?: boolean;
@@ -64,10 +64,18 @@
     { name: "left", rotation: 270 },
   ] as const satisfies ReadonlyArray<{ name: CardEdge; rotation: number }>;
 
-  const cardSize = $derived(size === undefined ? undefined : `${size}px`);
-  // 108px and 118px both use 12px words in the reference; smaller explicit cards scale down from there.
+  const cardSize = $derived(
+    size === undefined
+      ? undefined
+      : typeof size === "number"
+        ? `${size}px`
+        : size,
+  );
+  // 108px and 118px both use 12px words in the reference; smaller explicit cards scale down from there. A desktop board raises the cap with the board, so a pool card and the card that follows the pointer keep the words of the picked card.
   const cardFontSize = $derived(
-    size === undefined ? undefined : `min(12px, ${(size * 12) / 108}px)`,
+    size === undefined
+      ? undefined
+      : `min(var(--word-font-cap, 12px), calc(var(--word-card-size, 118px) * 12 / 108))`,
   );
   const tagColour = $derived(
     holderColourIndex === undefined

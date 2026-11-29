@@ -428,201 +428,211 @@
 </script>
 
 <PageFrame>
-  <TopBar roomCode={room.game?.code ?? ""} />
+  {#snippet topBar()}
+    <TopBar roomCode={room.game?.code ?? ""} />
+  {/snippet}
 
-  {#if author !== null}
-    <div class="clover-header">
-      <PlayerAvatar name={author.name} colourIndex={authorIndex} size={44} />
-      <div class="clover-heading">
-        <h1>{authorIsLocal ? "Your clover" : `${author.name}'s clover`}</h1>
-        <div class="clover-status">{statusLine}</div>
+  {#snippet lead()}
+    {#if author !== null}
+      <div class="clover-header">
+        <PlayerAvatar name={author.name} colourIndex={authorIndex} size={44} />
+        <div class="clover-heading">
+          <h1>{authorIsLocal ? "Your clover" : `${author.name}'s clover`}</h1>
+          <div class="clover-status">{statusLine}</div>
+        </div>
       </div>
+    {/if}
+
+    {#if done}
+      <Banner tone={resultPoints > 0 ? "success" : "plain"}>
+        {resultMessage}
+      </Banner>
+    {:else if authorIsLocal}
+      <Banner>Stay silent. Your team now guesses your clover.</Banner>
+    {:else if secondTry}
+      <Banner tone={correctCount === 0 ? "plain" : "success"}>
+        {secondTryMessage}
+      </Banner>
+    {/if}
+  {/snippet}
+
+  {#snippet stage()}
+    <div class="board-row">
+      <!-- A new board for each clover starts upright without a transition. Resetting the angle on the same board would animate back from, say, -720deg and spin twice. -->
+      {#key author?.id}
+        <CloverBoard rotation={boardRotation}>
+          {#snippet slots()}
+            {#each SLOT_INDICES as slotIndex (slotIndex)}
+              {@const cardIndex =
+                done && showingAnswer
+                  ? slotIndex
+                  : (guess?.slots[slotIndex] ?? null)}
+              {@const card =
+                cards === null || cardIndex === null ? null : cards[cardIndex]}
+              {@const turn =
+                (done && showingAnswer) || cardIndex === null || guess === null
+                  ? 0
+                  : guess.rotations[cardIndex]}
+              <!-- The slot list is keyed by slot, so without this key a card that lands in a slot would reuse the WordCard of the card that left it, and that WordCard would animate from the old card's turn to the new card's turn. A new WordCard for each card starts at its own turn without a transition. A tap turn keeps the same card index, so it still animates. -->
+              {#key cardIndex}
+                <CardSlot
+                  {slotIndex}
+                  words={card === null ? null : wordsForCard(card)}
+                  {turn}
+                  shadowRotation={boardRotation}
+                  outerEdges={showingAnswer
+                    ? OUTER_EDGES_BY_SLOT[slotIndex]
+                    : edgesForSlot(slotIndex, turn)}
+                  showTick={!showingAnswer && tickSlots.includes(slotIndex)}
+                  showCross={!showingAnswer && crossSlots.includes(slotIndex)}
+                  holder={cardIndex === null
+                    ? undefined
+                    : (holderFor(cardIndex) ?? undefined)}
+                  dragging={cardIndex !== null && isDragging(cardIndex)}
+                  dropTarget={canAct &&
+                    !done &&
+                    !fixedSlots.includes(slotIndex)}
+                  onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
+                />
+              {/key}
+            {/each}
+          {/snippet}
+
+          {#snippet topLeaf()}
+            <ClueLeaf
+              edge="top"
+              state={clueFor(0) === "" ? "empty" : "text"}
+              text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
+              onclick={currentLeaf === 0 ? undefined : () => showLeaf(0)}
+            />
+          {/snippet}
+          {#snippet rightLeaf()}
+            <ClueLeaf
+              edge="right"
+              state={clueFor(1) === "" ? "empty" : "text"}
+              text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
+              onclick={currentLeaf === 1 ? undefined : () => showLeaf(1)}
+            />
+          {/snippet}
+          {#snippet bottomLeaf()}
+            <ClueLeaf
+              edge="bottom"
+              state={clueFor(2) === "" ? "empty" : "text"}
+              text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
+              onclick={currentLeaf === 2 ? undefined : () => showLeaf(2)}
+            />
+          {/snippet}
+          {#snippet leftLeaf()}
+            <ClueLeaf
+              edge="left"
+              state={clueFor(3) === "" ? "empty" : "text"}
+              text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
+              onclick={currentLeaf === 3 ? undefined : () => showLeaf(3)}
+            />
+          {/snippet}
+        </CloverBoard>
+      {/key}
     </div>
-  {/if}
+  {/snippet}
 
-  {#if done}
-    <Banner tone={resultPoints > 0 ? "success" : "plain"}>
-      {resultMessage}
-    </Banner>
-  {:else if authorIsLocal}
-    <Banner>Stay silent. Your team now guesses your clover.</Banner>
-  {:else if secondTry}
-    <Banner tone={correctCount === 0 ? "plain" : "success"}>
-      {secondTryMessage}
-    </Banner>
-  {/if}
+  {#snippet rest()}
+    {#if !done && !canAct && !authorIsLocal}
+      <p class="watch-hint">
+        You are not in this round. You can watch, but you cannot move the cards.
+      </p>
+    {/if}
 
-  <div class="board-row">
-    <!-- A new board for each clover starts upright without a transition. Resetting the angle on the same board would animate back from, say, -720deg and spin twice. -->
-    {#key author?.id}
-      <CloverBoard rotation={boardRotation}>
-        {#snippet slots()}
-          {#each SLOT_INDICES as slotIndex (slotIndex)}
-            {@const cardIndex =
-              done && showingAnswer
-                ? slotIndex
-                : (guess?.slots[slotIndex] ?? null)}
-            {@const card =
-              cards === null || cardIndex === null ? null : cards[cardIndex]}
-            {@const turn =
-              (done && showingAnswer) || cardIndex === null || guess === null
-                ? 0
-                : guess.rotations[cardIndex]}
-            <!-- The slot list is keyed by slot, so without this key a card that lands in a slot would reuse the WordCard of the card that left it, and that WordCard would animate from the old card's turn to the new card's turn. A new WordCard for each card starts at its own turn without a transition. A tap turn keeps the same card index, so it still animates. -->
-            {#key cardIndex}
-              <CardSlot
-                {slotIndex}
-                words={card === null ? null : wordsForCard(card)}
-                {turn}
-                shadowRotation={boardRotation}
-                outerEdges={showingAnswer
-                  ? OUTER_EDGES_BY_SLOT[slotIndex]
-                  : edgesForSlot(slotIndex, turn)}
-                showTick={!showingAnswer && tickSlots.includes(slotIndex)}
-                showCross={!showingAnswer && crossSlots.includes(slotIndex)}
-                holder={cardIndex === null
-                  ? undefined
-                  : (holderFor(cardIndex) ?? undefined)}
-                dragging={cardIndex !== null && isDragging(cardIndex)}
-                dropTarget={canAct && !done && !fixedSlots.includes(slotIndex)}
-                onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
-              />
-            {/key}
+    <div class="turn-row">
+      <Button variant="secondary" size="compact" onclick={turnBoard}>
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M20 12a8 8 0 1 1-2.6-5.9"></path>
+          <path d="M20 3v5h-5"></path>
+        </svg>
+        Turn board
+      </Button>
+    </div>
+
+    {#if done}
+      <div class="toggle-row">
+        <Button variant="secondary" size="compact" onclick={toggleAnswer}>
+          {showingAnswer ? "Show our guess" : "Show answer"}
+        </Button>
+      </div>
+    {/if}
+
+    {#if !done}
+      <div class="pool-section">
+        {#if canAct}
+          <div class={secondTry ? "pool-hint" : "pool-label"}>{poolLabel}</div>
+        {:else}
+          <div class="pool-label">Cards</div>
+        {/if}
+        <div class="pool" data-drop-pool>
+          {#each guess?.pool ?? [] as cardIndex (cardIndex)}
+            <WordCard
+              words={cards === null
+                ? EMPTY_WORDS
+                : wordsForCard(cards[cardIndex])}
+              turn={normaliseTurn(
+                (guess?.rotations[cardIndex] ?? 0) + boardRotation,
+              )}
+              outerEdges={ALL_EDGES}
+              size="var(--pool-card-size)"
+              tilt={holderFor(cardIndex) === null ? 0 : -4}
+              dragging={isDragging(cardIndex)}
+              onpointerdown={poolPointerHandler(cardIndex)}
+              {...holderPropsFor(cardIndex)}
+            />
           {/each}
-        {/snippet}
-
-        {#snippet topLeaf()}
-          <ClueLeaf
-            edge="top"
-            state={clueFor(0) === "" ? "empty" : "text"}
-            text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
-            onclick={currentLeaf === 0 ? undefined : () => showLeaf(0)}
-          />
-        {/snippet}
-        {#snippet rightLeaf()}
-          <ClueLeaf
-            edge="right"
-            state={clueFor(1) === "" ? "empty" : "text"}
-            text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
-            onclick={currentLeaf === 1 ? undefined : () => showLeaf(1)}
-          />
-        {/snippet}
-        {#snippet bottomLeaf()}
-          <ClueLeaf
-            edge="bottom"
-            state={clueFor(2) === "" ? "empty" : "text"}
-            text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
-            onclick={currentLeaf === 2 ? undefined : () => showLeaf(2)}
-          />
-        {/snippet}
-        {#snippet leftLeaf()}
-          <ClueLeaf
-            edge="left"
-            state={clueFor(3) === "" ? "empty" : "text"}
-            text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
-            onclick={currentLeaf === 3 ? undefined : () => showLeaf(3)}
-          />
-        {/snippet}
-      </CloverBoard>
-    {/key}
-  </div>
-
-  {#if !done && !canAct && !authorIsLocal}
-    <p class="watch-hint">
-      You are not in this round. You can watch, but you cannot move the cards.
-    </p>
-  {/if}
-
-  <div class="turn-row">
-    <Button variant="secondary" size="compact" onclick={turnBoard}>
-      <svg
-        aria-hidden="true"
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M20 12a8 8 0 1 1-2.6-5.9"></path>
-        <path d="M20 3v5h-5"></path>
-      </svg>
-      Turn board
-    </Button>
-  </div>
-
-  {#if done}
-    <div class="toggle-row">
-      <Button variant="secondary" size="compact" onclick={toggleAnswer}>
-        {showingAnswer ? "Show our guess" : "Show answer"}
-      </Button>
-    </div>
-  {/if}
-
-  {#if !done}
-    <div class="pool-section">
-      {#if canAct}
-        <div class={secondTry ? "pool-hint" : "pool-label"}>{poolLabel}</div>
-      {:else}
-        <div class="pool-label">Cards</div>
-      {/if}
-      <div class="pool" data-drop-pool>
-        {#each guess?.pool ?? [] as cardIndex (cardIndex)}
-          <WordCard
-            words={cards === null
-              ? EMPTY_WORDS
-              : wordsForCard(cards[cardIndex])}
-            turn={normaliseTurn(
-              (guess?.rotations[cardIndex] ?? 0) + boardRotation,
-            )}
-            outerEdges={ALL_EDGES}
-            size={108}
-            tilt={holderFor(cardIndex) === null ? 0 : -4}
-            dragging={isDragging(cardIndex)}
-            onpointerdown={poolPointerHandler(cardIndex)}
-            {...holderPropsFor(cardIndex)}
-          />
-        {/each}
+        </div>
       </div>
-    </div>
-  {/if}
+    {/if}
 
-  {#if authorIsLocal && !done}
-    <p class="watch-hint">
-      You see each move of your team. You cannot move the cards.
-    </p>
-  {/if}
+    {#if authorIsLocal && !done}
+      <p class="watch-hint">
+        You see each move of your team. You cannot move the cards.
+      </p>
+    {/if}
 
-  {#if authorIsLocal && !done}
-    <div class="author-footer">
-      <div class="guesser-avatars">
-        {#each roundPlayers as player, index (player.id)}
-          {#if player.id !== author?.id}
-            <PlayerAvatar name={player.name} colourIndex={index} size={36} />
-          {/if}
-        {/each}
+    {#if authorIsLocal && !done}
+      <div class="author-footer">
+        <div class="guesser-avatars">
+          {#each roundPlayers as player, index (player.id)}
+            {#if player.id !== author?.id}
+              <PlayerAvatar name={player.name} colourIndex={index} size={36} />
+            {/if}
+          {/each}
+        </div>
+        <div class="guesser-count">
+          {roundPlayers.length - 1}
+          {roundPlayers.length - 1 === 1 ? "player guesses" : "players guess"}
+        </div>
       </div>
-      <div class="guesser-count">
-        {roundPlayers.length - 1}
-        {roundPlayers.length - 1 === 1 ? "player guesses" : "players guess"}
-      </div>
-    </div>
-  {/if}
+    {/if}
 
-  <!-- The author may move the game on once the clover is done, as before. Only players outside the round never get the button, because the actions assume a round player. -->
-  {#if canAct || (authorIsLocal && done)}
-    <div class="main-action">
-      <Button
-        variant="primary"
-        disabled={busy || (!done && filledCount < SLOT_COUNT)}
-        onclick={handleMainAction}
-      >
-        {mainLabel}
-      </Button>
-    </div>
-  {/if}
+    <!-- The author may move the game on once the clover is done, as before. Only players outside the round never get the button, because the actions assume a round player. -->
+    {#if canAct || (authorIsLocal && done)}
+      <div class="main-action">
+        <Button
+          variant="primary"
+          disabled={busy || (!done && filledCount < SLOT_COUNT)}
+          onclick={handleMainAction}
+        >
+          {mainLabel}
+        </Button>
+      </div>
+    {/if}
+  {/snippet}
 </PageFrame>
 
 {#if drag !== null && drag.moved && dragCard !== null}
@@ -743,5 +753,38 @@
     z-index: 50;
     pointer-events: none;
     transform: translate(-50%, -50%);
+  }
+
+  @media (min-width: 1000px) {
+    /* The desktop column reads from the pool down, so the card controls follow the pool instead of sitting above it as they must on a phone. */
+    .pool-section {
+      order: 1;
+    }
+
+    /* A desktop column reads from its left edge, like the clue screen, so these two buttons sit under the column instead of floating in its middle. */
+    .turn-row,
+    .toggle-row {
+      justify-content: flex-start;
+    }
+
+    .watch-hint {
+      order: 2;
+    }
+
+    .turn-row {
+      order: 3;
+    }
+
+    .toggle-row {
+      order: 4;
+    }
+
+    .author-footer {
+      order: 5;
+    }
+
+    .main-action {
+      order: 6;
+    }
   }
 </style>

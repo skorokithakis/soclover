@@ -161,152 +161,156 @@
   }
 </script>
 
-<PageFrame gap={18}>
-  <div class="cards" aria-hidden="true">
-    <div class="back-card">
+<PageFrame layout="fixed" gap={18}>
+  {#snippet stage()}
+    <div class="cards" aria-hidden="true">
+      <div class="back-card">
+        <WordCard
+          tilt={-9}
+          words={{
+            top: "RIVER",
+            right: "PILOT",
+            bottom: "WOOL",
+            left: "CANDLE",
+          }}
+        />
+      </div>
       <WordCard
-        tilt={-9}
+        tilt={7}
         words={{
-          top: "RIVER",
-          right: "PILOT",
-          bottom: "WOOL",
-          left: "CANDLE",
+          top: "ROCKET",
+          right: "SCARF",
+          bottom: "TREASURE",
+          left: "MOON",
         }}
       />
     </div>
-    <WordCard
-      tilt={7}
-      words={{
-        top: "ROCKET",
-        right: "SCARF",
-        bottom: "TREASURE",
-        left: "MOON",
-      }}
-    />
-  </div>
 
-  <div class="intro">
-    <h1>So Clover</h1>
-    <p>A word game for 2 to 16 players. Each player uses their own phone.</p>
-  </div>
+    <div class="intro">
+      <h1>So Clover</h1>
+      <p>A word game for 2 to 16 players. Each player uses their own phone.</p>
+    </div>
+  {/snippet}
 
-  <form class="form" onsubmit={handleJoin}>
-    <div class="field">
-      <label for="room-code">Room code</label>
-      <div class="code-row">
+  {#snippet rest()}
+    <form class="form" onsubmit={handleJoin}>
+      <div class="field">
+        <label for="room-code">Room code</label>
+        <div class="code-row">
+          <input
+            id="room-code"
+            class="input code"
+            type="text"
+            value={code}
+            maxlength={5}
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            oninput={handleCodeInput}
+          />
+          <Button
+            variant={listening ? "primary" : "secondary"}
+            size="compact"
+            onclick={toggleListening}
+          >
+            {listening ? "Stop listening" : "Listen"}
+          </Button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="player-name">Your name</label>
         <input
-          id="room-code"
-          class="input code"
+          id="player-name"
+          class="input"
           type="text"
-          value={code}
-          maxlength={5}
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-          oninput={handleCodeInput}
+          bind:value={name}
+          maxlength={20}
+          autocomplete="name"
         />
+      </div>
+
+      <Button type="submit" variant="primary" disabled={busy || !canJoin}>
+        Join room
+      </Button>
+    </form>
+
+    {#if errorMessage !== ""}
+      <p class="error" role="alert">{errorMessage}</p>
+    {/if}
+
+    <div class="spacer"></div>
+
+    <div class="divider">
+      <div class="divider-line"></div>
+      or
+      <div class="divider-line"></div>
+    </div>
+
+    <div class="new-room">
+      <div class="languages" role="group" aria-label="Language">
+        {#each languages as option (option.value)}
+          <button
+            type="button"
+            class="language"
+            class:selected={language === option.value}
+            aria-pressed={language === option.value}
+            disabled={busy}
+            onclick={() => (language = option.value)}
+          >
+            {option.label}
+          </button>
+        {/each}
+      </div>
+
+      <div class="new-room-button">
         <Button
-          variant={listening ? "primary" : "secondary"}
-          size="compact"
-          onclick={toggleListening}
+          variant="secondary"
+          disabled={busy || !canCreate}
+          onclick={handleCreate}
         >
-          {listening ? "Stop listening" : "Listen"}
+          Make a new room
         </Button>
       </div>
     </div>
 
-    <div class="field">
-      <label for="player-name">Your name</label>
-      <input
-        id="player-name"
-        class="input"
-        type="text"
-        bind:value={name}
-        maxlength={20}
-        autocomplete="name"
-      />
-    </div>
-
-    <Button type="submit" variant="primary" disabled={busy || !canJoin}>
-      Join room
-    </Button>
-  </form>
-
-  {#if errorMessage !== ""}
-    <p class="error" role="alert">{errorMessage}</p>
-  {/if}
-
-  <div class="spacer"></div>
-
-  <div class="divider">
-    <div class="divider-line"></div>
-    or
-    <div class="divider-line"></div>
-  </div>
-
-  <div class="new-room">
-    <div class="languages" role="group" aria-label="Language">
-      {#each languages as option (option.value)}
-        <button
-          type="button"
-          class="language"
-          class:selected={language === option.value}
-          aria-pressed={language === option.value}
-          disabled={busy}
-          onclick={() => (language = option.value)}
-        >
-          {option.label}
-        </button>
-      {/each}
-    </div>
-
-    <div class="new-room-button">
-      <Button
-        variant="secondary"
-        disabled={busy || !canCreate}
-        onclick={handleCreate}
-      >
-        Make a new room
-      </Button>
-    </div>
-  </div>
-
-  {#if installPrompt.visible}
-    <div class="install">
-      <div class="install-head">
-        <p class="install-text">
-          {#if installPrompt.canInstall}
-            Install the app to play full screen.
-          {:else}
-            Tap Share, then Add to Home Screen.
-          {/if}
-        </p>
-        <button
-          type="button"
-          class="install-dismiss"
-          aria-label="Dismiss install prompt"
-          onclick={dismissInstallPrompt}
-        >
-          <svg
-            aria-hidden="true"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
-            stroke-linecap="round"
+    {#if installPrompt.visible}
+      <div class="install">
+        <div class="install-head">
+          <p class="install-text">
+            {#if installPrompt.canInstall}
+              Install the app to play full screen.
+            {:else}
+              Tap Share, then Add to Home Screen.
+            {/if}
+          </p>
+          <button
+            type="button"
+            class="install-dismiss"
+            aria-label="Dismiss install prompt"
+            onclick={dismissInstallPrompt}
           >
-            <path d="M5 5l14 14"></path>
-            <path d="M19 5L5 19"></path>
-          </svg>
-        </button>
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+            >
+              <path d="M5 5l14 14"></path>
+              <path d="M19 5L5 19"></path>
+            </svg>
+          </button>
+        </div>
+        {#if installPrompt.canInstall}
+          <Button size="compact" onclick={promptInstall}>Install app</Button>
+        {/if}
       </div>
-      {#if installPrompt.canInstall}
-        <Button size="compact" onclick={promptInstall}>Install app</Button>
-      {/if}
-    </div>
-  {/if}
+    {/if}
+  {/snippet}
 </PageFrame>
 
 {#if pendingJoin !== null}
