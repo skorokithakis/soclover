@@ -1,0 +1,24 @@
+name: notify-games
+
+# games.stavros.io (skorokithakis/games) builds this game into its own site.
+# This tells it to rebuild after each push. It does not deploy this repo, and
+# it does not affect this repo's own deployment.
+on:
+  push:
+    branches: [master]
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    env:
+      # A fine-grained token with Contents read and write on
+      # skorokithakis/games only. GITHUB_TOKEN cannot trigger another repo.
+      GAMES_DISPATCH_TOKEN: ${{ secrets.GAMES_DISPATCH_TOKEN }}
+    steps:
+      # Skip instead of failing while the secret is not set, so a missing
+      # secret does not mark every push as failed.
+      - name: Trigger the games.stavros.io build
+        if: env.GAMES_DISPATCH_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ env.GAMES_DISPATCH_TOKEN }}
+        run: gh api repos/skorokithakis/games/dispatches -f event_type=game-updated
