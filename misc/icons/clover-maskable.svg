@@ -3,11 +3,11 @@
     Full-bleed source for the maskable and apple-touch icons. The clover is
     the favicon's clover scaled to about 61%, so it spans 50% of the icon
     width (x and y from 6 to 18). A maskable icon only guarantees the centre
-    circle of radius 40% of the size, so the favicon's clover (48% from the
+    circle of radius 40% of the size, so the favicon's clover (49% from the
     centre) would be clipped. An earlier 80% scale (65% of the width) fitted
     the mask but looked too big on an Android home screen next to other apps,
     which usually keep their logo at about half the icon width. At these
-    coordinates the clover's furthest point is 29% from the centre. The
+    coordinates the clover's furthest point is 30% from the centre. The
     "any" icons still use the larger favicon clover on purpose: Android
     Chrome shows the maskable icon, so the owner chose not to add a separate
     source for icons that their phone does not use.
@@ -20,8 +20,9 @@
       magick -background none -density 2048 misc/icons/clover-maskable.svg -resize 180x180 -depth 8 -strip public/apple-touch-icon.png
   -->
   <rect width="24" height="24" fill="#D3EFD9" />
-  <circle cx="9.551" cy="9.551" r="3.551" fill="#17A455" />
-  <circle cx="14.449" cy="9.551" r="3.551" fill="#17A455" />
-  <circle cx="9.551" cy="14.449" r="3.551" fill="#17A455" />
-  <circle cx="14.449" cy="14.449" r="3.551" fill="#17A455" />
+  <circle cx="9.122" cy="9.122" r="3.122" fill="#17A455" />
+  <circle cx="14.878" cy="9.122" r="3.122" fill="#17A455" />
+  <circle cx="9.122" cy="14.878" r="3.122" fill="#17A455" />
+  <circle cx="14.878" cy="14.878" r="3.122" fill="#17A455" />
+  <circle cx="12" cy="12" r="1.959" fill="#17A455" />
 </svg>
