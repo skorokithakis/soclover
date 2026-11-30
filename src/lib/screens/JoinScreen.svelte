@@ -62,6 +62,10 @@
         code = received;
         listening = false;
         stopListening = null;
+        // Only a code heard by sound joins without a tap. The receiver has already checked it, so it cannot be a half-typed code, and the player asked for the join by tapping Listen. An empty name leaves the join to the player. An open "already in this room" dialog still waits for the player's answer, so the heard code must not start a second join behind it.
+        if (pendingJoin === null) {
+          void submitJoin();
+        }
       },
       () => {
         listening = false;
@@ -78,6 +82,10 @@
 
   async function handleJoin(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    await submitJoin();
+  }
+
+  async function submitJoin(): Promise<void> {
     if (busy || !canJoin) {
       return;
     }
