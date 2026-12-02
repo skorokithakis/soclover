@@ -17,7 +17,8 @@
   import { leafAtTop, turnBoardTowardLeaf } from "../boardRotation";
   import { room, type PlayerRecord } from "../room.svelte";
   import {
-    countFilledClues,
+    countValidClues,
+    isValidClue,
     MAX_CLUE_LENGTH,
     type Card,
     type Clues,
@@ -56,7 +57,11 @@
   // The Turn board button turns the board clockwise to match its icon, so the button brings the leaves to the top in the order top, left, bottom, right. Each leaf saves to its own clue index, so the order of writing does not matter.
   const currentLeaf = $derived(leafAtTop(boardRotation));
   const locked = $derived(localPlayer?.clues_locked ?? false);
-  const filledCount = $derived(countFilledClues(draftClues));
+  const validCount = $derived(countValidClues(draftClues));
+  // A clue with inner whitespace keeps its text so the player can fix it. The hint sits next to the lock button rather than in the leaf because a leaf is only 44px wide on its short side, which a second line of text would overflow; the shared hint also covers an invalid clue on a leaf that is not currently at the top.
+  const hasInvalidClue = $derived(
+    draftClues.some((clue) => clue.trim() !== "" && !isValidClue(clue)),
+  );
   const lockedCount = $derived(
     roundPlayers.filter((player) => player.clues_locked).length,
   );
@@ -281,12 +286,15 @@
           Waiting for the other players
         </Button>
       {:else}
+        {#if hasInvalidClue}
+          <p class="clue-hint">One word only</p>
+        {/if}
         <Button
           variant="primary"
-          disabled={busy || filledCount < 4}
+          disabled={busy || validCount < 4}
           onclick={handleLock}
         >
-          Lock my clues ({filledCount} of 4)
+          Lock my clues ({validCount} of 4)
         </Button>
       {/if}
     </div>
@@ -377,5 +385,15 @@
 
   .lock-action {
     display: grid;
+    gap: var(--spacing-8);
+  }
+
+  .clue-hint {
+    margin: 0;
+    /* The danger red is too light on the page green for 14px text, so the hint uses the ink colour and relies on its weight to stand out. */
+    color: var(--colour-ink);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
   }
 </style>

@@ -270,8 +270,15 @@ export function trimClues(clues: Clues): Clues {
   return [clues[0].trim(), clues[1].trim(), clues[2].trim(), clues[3].trim()];
 }
 
-export function countFilledClues(clues: Clues): number {
-  return trimClues(clues).filter((clue) => clue !== "").length;
+// A So Clover clue is one word, and a hyphen joins a compound instead of splitting it, so only whitespace inside the clue makes it invalid. Leading and trailing whitespace is a keyboard artefact that trimClues already removes on save, which is why the check trims before looking for whitespace. An empty clue is not valid either, so the lock counter can use this one rule.
+export function isValidClue(clue: string): boolean {
+  const trimmed = clue.trim();
+  return trimmed !== "" && !/\s/.test(trimmed);
+}
+
+// Counts the clues that saveClues would store as non-empty and that the lock accepts, so the button and the saved record cannot disagree.
+export function countValidClues(clues: Clues): number {
+  return trimClues(clues).filter((clue) => isValidClue(clue)).length;
 }
 
 function findCardSlot(guess: Guess, cardIndex: CardIndex): SlotIndex | null {

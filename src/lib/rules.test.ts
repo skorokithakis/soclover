@@ -4,6 +4,7 @@ import {
   applyFirstCheck,
   check,
   deal,
+  isValidClue,
   placeCard,
   returnCardToPool,
   rotateCardClockwise,
@@ -283,6 +284,16 @@ describe("scoring", () => {
         "second",
       ),
     ).toBe(0);
+  });
+});
+
+describe("clue validation", () => {
+  it("allows one word, a trailing space and a hyphen, but not an inner space", () => {
+    // A phone keyboard can leave a trailing space, which trimClues removes on save, so it must not block the lock.
+    expect(isValidClue("icecream ")).toBe(true);
+    // A hyphen joins a compound word, which the rules allow as a single clue.
+    expect(isValidClue("ice-cream")).toBe(true);
+    expect(isValidClue("ice cream")).toBe(false);
   });
 });
 
