@@ -16,6 +16,7 @@
   import CardSlot from "../components/CardSlot.svelte";
   import CloverBoard from "../components/CloverBoard.svelte";
   import ClueLeaf from "../components/ClueLeaf.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
@@ -68,6 +69,8 @@
 
   let drag = $state<DragState | null>(null);
   let busy = $state(false);
+  // Moving on hides this clover's board on every phone for good, and one accidental tap once did that to the whole table. The dialog is keyed to the clover it was opened for, so it closes by itself when another player moves the room on, and it does not open again when the next clover is done.
+  let confirmingNextForAuthorId = $state<string | null>(null);
   // The toggle is per phone and belongs to one clover. Keeping the id it was turned on for means the next clover shows the team's guess again without an effect that could run a frame late.
   let answerForCloverId = $state<string | null>(null);
   // Every player turns only their own copy of the board, so the rotation stays local to this phone.
@@ -372,13 +375,23 @@
   }
 
   async function handleMainAction(): Promise<void> {
+    if (done) {
+      confirmingNextForAuthorId = author?.id ?? null;
+      return;
+    }
     busy = true;
     try {
-      if (done) {
-        await nextClover();
-      } else {
-        await checkGuess();
-      }
+      await checkGuess();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function confirmNextClover(): Promise<void> {
+    confirmingNextForAuthorId = null;
+    busy = true;
+    try {
+      await nextClover();
     } finally {
       busy = false;
     }
@@ -636,6 +649,17 @@
     {/if}
   {/snippet}
 </PageFrame>
+
+{#if done && author !== null && confirmingNextForAuthorId === author.id}
+  <ConfirmDialog
+    title={lastClover ? "See the results?" : "Go to the next clover?"}
+    message="You will not be able to see this clover again. Everyone moves on with you."
+    confirmLabel={lastClover ? "See results" : "Next clover"}
+    cancelLabel="Stay"
+    onconfirm={confirmNextClover}
+    oncancel={() => (confirmingNextForAuthorId = null)}
+  />
+{/if}
 
 {#if drag !== null && drag.moved && dragCard !== null}
   <div class="drag-layer" style:left={`${drag.x}px`} style:top={`${drag.y}px`}>
