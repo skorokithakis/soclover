@@ -28,6 +28,13 @@ export type Cards = [Card, Card, Card, Card, Card];
 // One clue per leaf, in the order top, right, bottom, left, the same order as the leaves around the board.
 export type Clues = [string, string, string, string];
 
+// A placement is the whole idea a cross records: which card sat in which slot, at which rotation, when the first check failed.
+export interface TriedPlacement {
+  slot: SlotIndex;
+  card: CardIndex;
+  rotation: Rotation;
+}
+
 export interface Guess {
   // The card index in each slot, or null when the slot is empty.
   slots: [
@@ -42,8 +49,8 @@ export interface Guess {
   rotations: [Rotation, Rotation, Rotation, Rotation, Rotation];
   // Slots that were correct on the first check. They stay in place for the second check, so the screen must not move them.
   fixed: SlotIndex[];
-  // Slots that the first check marked wrong. Their cards stay in place so the team can see what missed, and any move or turn that touches the slot removes the mark.
-  wrong: SlotIndex[];
+  // The placements that the first check marked wrong. The mark follows the placement rather than the slot, so the crosses are computed from the current board instead of being cleared by each move.
+  tried: TriedPlacement[];
   // The player holding each card at this moment, indexed by card index. Null means nobody holds it.
   holders: [
     PlayerId | null,
@@ -130,7 +137,7 @@ export function rotateCardClockwise(rotation: Rotation): Rotation {
   return nextRotation[rotation];
 }
 
-// A card can come from the pool or from another slot. A full target slot hands its card to the source: back to the pool, or into the slot that the moved card left. Fixed slots never take part, because the first check has already locked them. The move also discards any cross on the slots it touches, because the cross described the card that was there before.
+// A card can come from the pool or from another slot. A full target slot hands its card to the source: back to the pool, or into the slot that the moved card left. Fixed slots never take part, because the first check has already locked them.
 export function placeCard(
   guess: Guess,
   cardIndex: CardIndex,
@@ -174,10 +181,6 @@ export function placeCard(
     ...guess,
     slots,
     pool,
-    wrong: clearWrongSlots(
-      guess.wrong,
-      sourceSlot === null ? [slotIndex] : [slotIndex, sourceSlot],
-    ),
     holders: clearHolders(guess.holders, clearedIndices),
   };
 }
@@ -204,10 +207,6 @@ export function returnCardToPool(guess: Guess, cardIndex: CardIndex): Guess {
     ...guess,
     slots,
     pool,
-    wrong:
-      sourceSlot === null
-        ? guess.wrong
-        : clearWrongSlots(guess.wrong, [sourceSlot]),
     holders: clearHolders(guess.holders, [cardIndex]),
   };
 }
@@ -229,10 +228,6 @@ export function turnCard(guess: Guess, cardIndex: CardIndex): Guess {
   return {
     ...guess,
     rotations,
-    wrong:
-      sourceSlot === null
-        ? guess.wrong
-        : clearWrongSlots(guess.wrong, [sourceSlot]),
     holders: clearHolders(guess.holders, [cardIndex]),
   };
 }
@@ -247,12 +242,23 @@ export function setCardHolder(
   return { ...guess, holders };
 }
 
+// A cross marks an idea the team already tried, so it belongs to the exact placement rather than to the slot. The crosses appear again whenever a card returns to the slot and rotation that the first check saw, which is why nothing needs to be cleared when a card moves or turns.
+export function triedSlots(guess: Guess): SlotIndex[] {
+  return guess.tried
+    .filter(
+      (placement) =>
+        guess.slots[placement.slot] === placement.card &&
+        guess.rotations[placement.card] === placement.rotation,
+    )
+    .map((placement) => placement.slot);
+}
+
 // A check ends the attempt, so a card that a teammate is still holding must not stay held after the same write.
 export function releaseAllHolders(guess: Guess): Guess {
   return { ...guess, holders: [null, null, null, null, null] };
 }
 
-// The first check locks the cards that are already right and marks the rest as wrong, leaving every card where it is so the team can see what missed and decide what to change. Ticks and crosses belong to slots, which is why only the fixed and wrong lists change.
+// The first check locks the cards that are already right and records the rest as tried, leaving every card where it is so the team can see what missed and decide what to change. The fixed slots get a tick because they are right now, so only the other placements are worth remembering.
 export function applyFirstCheck(guess: Guess): Guess {
   const fixed = check(guess);
   const fixedSlots = new Set(fixed);
@@ -260,7 +266,7 @@ export function applyFirstCheck(guess: Guess): Guess {
   return {
     ...guess,
     fixed: [...fixed],
-    wrong: SLOT_INDICES.filter((slotIndex) => !fixedSlots.has(slotIndex)),
+    tried: findTriedPlacements(guess, fixedSlots),
     holders: [null, null, null, null, null],
   };
 }
@@ -297,12 +303,24 @@ function clearCardHolders(guess: Guess, cardIndices: CardIndex[]): Guess {
   };
 }
 
-// A cross belongs to the slot and to the card that was in it at the check, so any action that moves or turns that card makes the mark stale.
-function clearWrongSlots(
-  wrong: SlotIndex[],
-  slots: readonly SlotIndex[],
-): SlotIndex[] {
-  return wrong.filter((slotIndex) => !slots.includes(slotIndex));
+// A placement is only worth remembering if the first check saw a card there. An empty slot has no rotation to compare against later, and a fixed slot is right, so neither needs a cross.
+function findTriedPlacements(
+  guess: Guess,
+  fixedSlots: ReadonlySet<SlotIndex>,
+): TriedPlacement[] {
+  const tried: TriedPlacement[] = [];
+  for (const slotIndex of SLOT_INDICES) {
+    const cardIndex = guess.slots[slotIndex];
+    if (cardIndex === null || fixedSlots.has(slotIndex)) {
+      continue;
+    }
+    tried.push({
+      slot: slotIndex,
+      card: cardIndex,
+      rotation: guess.rotations[cardIndex],
+    });
+  }
+  return tried;
 }
 
 function clearHolders(
@@ -352,7 +370,7 @@ function createInitialGuess(): Guess {
       rotations[4],
     ],
     fixed: [],
-    wrong: [],
+    tried: [],
     holders: [null, null, null, null, null],
   };
 }

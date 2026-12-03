@@ -87,7 +87,7 @@ function createGuess(
     rotations,
     pool,
     fixed: [],
-    wrong: [],
+    tried: [],
     holders: [null, null, null, null, null],
   };
 }
@@ -302,7 +302,11 @@ describe("checkGuess", () => {
     expect(change.guess_state).toBe("second");
     expect(change.score).toBe(0);
     expect(change.guess.fixed).toEqual([0]);
-    expect(change.guess.wrong).toEqual([1, 2, 3]);
+    expect(change.guess.tried).toEqual([
+      { slot: 1, card: 2, rotation: 180 },
+      { slot: 2, card: 3, rotation: 270 },
+      { slot: 3, card: 4, rotation: 0 },
+    ]);
     expect(change.guess.slots).toEqual([0, 2, 3, 4]);
     expect(change.guess.pool).toEqual([1]);
   });

@@ -9,6 +9,7 @@ import {
   returnCardToPool,
   rotateCardClockwise,
   scoreCheck,
+  triedSlots,
   turnCard,
   type Card,
   type Guess,
@@ -23,9 +24,9 @@ function createGuess(
   pool: Guess["pool"] = [],
   fixed: Guess["fixed"] = [],
   holders: Guess["holders"] = [null, null, null, null, null],
-  wrong: Guess["wrong"] = [],
+  tried: Guess["tried"] = [],
 ): Guess {
-  return { slots, rotations, pool, fixed, wrong, holders };
+  return { slots, rotations, pool, fixed, tried, holders };
 }
 
 const answerRotations: Guess["rotations"] = [0, 0, 0, 0, 0];
@@ -127,7 +128,7 @@ describe("turning and holding cards", () => {
 });
 
 describe("first check", () => {
-  it("fixes the correct slots, marks the rest wrong and leaves every card on the board", () => {
+  it("fixes the correct slots, records the rest as tried and leaves every card on the board", () => {
     const guess = createGuess(
       [0, 2, 3, 4],
       [0, 90, 180, 270, 0],
@@ -139,7 +140,11 @@ describe("first check", () => {
     const checked = applyFirstCheck(guess);
 
     expect(checked.fixed).toEqual([0]);
-    expect(checked.wrong).toEqual([1, 2, 3]);
+    expect(checked.tried).toEqual([
+      { slot: 1, card: 2, rotation: 180 },
+      { slot: 2, card: 3, rotation: 270 },
+      { slot: 3, card: 4, rotation: 0 },
+    ]);
     expect(checked.slots).toEqual([0, 2, 3, 4]);
     expect(checked.pool).toEqual([1]);
     expect(checked.rotations).toEqual([0, 90, 180, 270, 0]);
@@ -150,99 +155,49 @@ describe("first check", () => {
     const checked = applyFirstCheck(createGuess([0, 1, 2, 3], answerRotations));
 
     expect(checked.fixed).toEqual([0, 1, 2, 3]);
-    expect(checked.wrong).toEqual([]);
+    expect(checked.tried).toEqual([]);
   });
 });
 
-describe("clearing crosses", () => {
-  it("clears the cross when a wrong card leaves its slot", () => {
-    const guess = createGuess(
-      [0, 2, 3, null],
-      [0, 0, 0, 0, 0],
-      [1, 4],
-      [0],
-      [null, null, null, null, null],
-      [1, 2],
-    );
+describe("crosses", () => {
+  const checkedGuess = createGuess(
+    [0, 2, 3, 4],
+    [0, 90, 180, 270, 0],
+    [1],
+    [0],
+    [null, null, null, null, null],
+    [
+      { slot: 1, card: 2, rotation: 180 },
+      { slot: 2, card: 3, rotation: 270 },
+      { slot: 3, card: 4, rotation: 0 },
+    ],
+  );
 
-    const placed = placeCard(guess, 2, 3);
-
-    expect(placed.slots).toEqual([0, null, 3, 2]);
-    expect(placed.wrong).toEqual([2]);
+  it("shows a cross on every placement that still matches the first check", () => {
+    expect(triedSlots(checkedGuess)).toEqual([1, 2, 3]);
   });
 
-  it("clears the cross when a card is dropped into a wrong slot", () => {
-    const guess = createGuess(
-      [0, null, 3, null],
-      [0, 0, 0, 0, 0],
-      [1, 2, 4],
-      [0],
-      [null, null, null, null, null],
-      [2],
-    );
+  it("shows the cross again when a card that moved away comes back", () => {
+    const away = returnCardToPool(checkedGuess, 2);
+    expect(away.slots).toEqual([0, null, 3, 4]);
+    expect(triedSlots(away)).toEqual([2, 3]);
 
-    const placed = placeCard(guess, 1, 2);
-
-    expect(placed.slots).toEqual([0, null, 1, null]);
-    expect(placed.wrong).toEqual([]);
+    const back = placeCard(away, 2, 1);
+    expect(back.slots).toEqual([0, 2, 3, 4]);
+    expect(triedSlots(back)).toEqual([1, 2, 3]);
   });
 
-  it("clears both crosses of a swap between two wrong slots", () => {
-    const guess = createGuess(
-      [0, 2, 3, null],
-      [0, 0, 0, 0, 0],
-      [1, 4],
-      [0],
-      [null, null, null, null, null],
-      [1, 2],
-    );
+  it("hides the cross when the same card in the slot is turned differently", () => {
+    const turned = turnCard(checkedGuess, 2);
 
-    const placed = placeCard(guess, 3, 1);
-
-    expect(placed.slots).toEqual([0, 3, 2, null]);
-    expect(placed.wrong).toEqual([]);
+    expect(turned.slots).toEqual([0, 2, 3, 4]);
+    expect(triedSlots(turned)).toEqual([2, 3]);
   });
 
-  it("clears the cross when a wrong card goes back to the pool, but not when the pool card does", () => {
-    const guess = createGuess(
-      [0, 2, 3, null],
-      [0, 0, 0, 0, 0],
-      [1, 4],
-      [0],
-      ["p1", "p2", "p3", "p4", "p5"],
-      [1, 2],
-    );
+  it("shows no cross for the same card in another slot", () => {
+    const moved = placeCard(checkedGuess, 2, 3);
 
-    expect(returnCardToPool(guess, 3).wrong).toEqual([1]);
-    // Card 1 is already out, so the drop moves nothing and the crosses stay.
-    expect(returnCardToPool(guess, 1).wrong).toEqual([1, 2]);
-  });
-
-  it("clears the cross when the card in a wrong slot turns, but not when a pool card does", () => {
-    const guess = createGuess(
-      [0, 2, 3, null],
-      [0, 0, 0, 0, 0],
-      [1, 4],
-      [0],
-      [null, null, null, null, null],
-      [1, 2],
-    );
-
-    expect(turnCard(guess, 2).wrong).toEqual([2]);
-    expect(turnCard(guess, 1).wrong).toEqual([1, 2]);
-  });
-
-  it("keeps the crosses that the action does not touch", () => {
-    const guess = createGuess(
-      [0, 2, 3, null],
-      [0, 0, 0, 0, 0],
-      [1, 4],
-      [0],
-      [null, null, null, null, null],
-      [1, 2],
-    );
-
-    expect(placeCard(guess, 1, 3).wrong).toEqual([1, 2]);
+    expect(triedSlots(moved)).toEqual([2]);
   });
 });
 

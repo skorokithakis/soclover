@@ -28,6 +28,7 @@
     check,
     FIRST_CHECK_SCORE,
     SLOT_COUNT,
+    triedSlots,
     type Card,
     type CardIndex,
     type Rotation,
@@ -90,7 +91,8 @@
   const done = $derived(guessState === "done");
   const secondTry = $derived(guessState === "second");
   const fixedSlots = $derived(guess?.fixed ?? []);
-  const wrongSlots = $derived(guess?.wrong ?? []);
+  // The crosses describe the placements the first check saw, so a card moved away and back shows its cross again without any state changing.
+  const markedSlots = $derived(guess === null ? [] : triedSlots(guess));
   const boardRotation = $derived(
     turnedBoard !== null && turnedBoard.authorId === author?.id
       ? turnedBoard.degrees
@@ -98,13 +100,13 @@
   );
   const currentLeaf = $derived(leafAtTop(boardRotation));
   const showingAnswer = $derived(done && answerForCloverId === author?.id);
-  // The done state shows the final placement, which may have changed since the first check, so its marks are recomputed instead of read from fixed and wrong.
+  // The done state shows the final placement, which may have changed since the first check, so its marks are recomputed instead of read from fixed and tried.
   const checkedSlots = $derived(done && guess !== null ? check(guess) : []);
   const tickSlots = $derived(done ? checkedSlots : fixedSlots);
   const crossSlots = $derived(
     done
       ? SLOT_INDICES.filter((slotIndex) => !checkedSlots.includes(slotIndex))
-      : wrongSlots,
+      : markedSlots,
   );
   const filledCount = $derived(
     guess === null

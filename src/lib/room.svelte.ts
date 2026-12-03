@@ -518,14 +518,14 @@ async function listPlayers(
   return sortPlayers(players.map(withGuessDefaults));
 }
 
-// PocketBase stores guess as JSON and hands back whatever was written. A game that was in progress before wrong slots existed has no wrong list, and every move that clears a cross would fail on it, so the list is filled in as the record arrives.
+// PocketBase stores guess as JSON and hands back whatever was written. A game that was in progress before tried placements existed has no tried list, and the screen reads it for every board, so the list is filled in as the record arrives. A clover already past its first check shows no crosses until the next round, because the placements it saw were never saved.
 function withGuessDefaults(player: PlayerRecord): PlayerRecord {
   if (player.guess === null) {
     return player;
   }
   return {
     ...player,
-    guess: { ...player.guess, wrong: player.guess.wrong ?? [] },
+    guess: { ...player.guess, tried: player.guess.tried ?? [] },
   };
 }
 
