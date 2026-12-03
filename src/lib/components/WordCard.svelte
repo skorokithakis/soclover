@@ -296,7 +296,6 @@
     font-weight: 800;
     line-height: 1;
     letter-spacing: 0.04em;
-    text-transform: uppercase;
     white-space: nowrap;
   }
 

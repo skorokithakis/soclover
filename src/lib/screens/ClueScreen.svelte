@@ -57,6 +57,8 @@
   // The Turn board button turns the board clockwise to match its icon, so the button brings the leaves to the top in the order top, left, bottom, right. Each leaf saves to its own clue index, so the order of writing does not matter.
   const currentLeaf = $derived(leafAtTop(boardRotation));
   const locked = $derived(localPlayer?.clues_locked ?? false);
+  // Once the clues are locked, the leaves show what was saved: trimmed, and title-cased in a Greek room. The editable draft keeps the player's typing while unlocked so the input is never rewritten under an IME.
+  const savedClues = $derived(cluesFromPlayer(localPlayer?.clues ?? null));
   const validCount = $derived(countValidClues(draftClues));
   // A clue with inner whitespace keeps its text so the player can fix it. The hint sits next to the lock button rather than in the leaf because a leaf is only 44px wide on its short side, which a second line of text would overflow; the shared hint also covers an invalid clue on a leaf that is not currently at the top.
   const hasInvalidClue = $derived(
@@ -166,7 +168,7 @@
 
 {#snippet clueLeaf(leafIndex: number)}
   {@const edge = LEAF_EDGES[leafIndex]}
-  {@const clue = draftClues[leafIndex]}
+  {@const clue = locked ? savedClues[leafIndex] : draftClues[leafIndex]}
   {#if !locked && leafIndex === currentLeaf}
     <ClueLeaf {edge} state="active" text={clue}>
       <input

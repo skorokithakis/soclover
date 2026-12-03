@@ -9,6 +9,7 @@ import {
   returnCardToPool,
   rotateCardClockwise,
   scoreCheck,
+  titleCaseWord,
   triedSlots,
   turnCard,
   type Card,
@@ -252,8 +253,18 @@ describe("clue validation", () => {
   });
 });
 
+describe("title case", () => {
+  it("keeps the tonos on the first letter and turns a final sigma into ς", () => {
+    expect(titleCaseWord("ΆΡΗΣ")).toBe("Άρης");
+    expect(titleCaseWord("ΚΌΚΟΡΑΣ")).toBe("Κόκορας");
+    // Lowercasing the whole word first puts the first letter in its final-sigma context, so the sigma after ω stays ς.
+    expect(titleCaseWord("ΏΣ")).toBe("Ώς");
+  });
+});
+
 describe.each(["en", "el"] as const)("%s deal", (language) => {
-  const deck = language === "en" ? englishCards : greekCards;
+  // The deal stores the Greek deck in the title case that the screens show, so the comparison deck follows the same rule.
+  const deck = language === "en" ? englishCards : greekCards.map(titleCaseCard);
   const maximumPlayerCount = Math.floor(deck.length / CARD_COUNT);
 
   it("deals whole cards, each a cyclic turn of one deck card", () => {
@@ -290,4 +301,13 @@ function isCyclicTurn(card: Card, deckCard: Card): boolean {
   return [0, 1, 2, 3].some((offset) =>
     card.every((word, index) => word === deckCard[(index + offset) % 4]),
   );
+}
+
+function titleCaseCard(card: Card): Card {
+  return [
+    titleCaseWord(card[0]),
+    titleCaseWord(card[1]),
+    titleCaseWord(card[2]),
+    titleCaseWord(card[3]),
+  ];
 }

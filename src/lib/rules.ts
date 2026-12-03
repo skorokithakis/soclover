@@ -68,9 +68,10 @@ interface PlayerDeal {
 
 type CheckAttempt = "first" | "second";
 
+// The Greek deck is authored in uppercase, but every screen shows the cards in title case. Converting once when the deck is loaded keeps the raw list untouched and means the room always stores the words it displays, while English keeps its uppercase list.
 const cardsByLanguage: Record<Language, readonly Card[]> = {
   en: englishCards,
-  el: greekCards,
+  el: greekCards.map(titleCaseCard),
 };
 
 const CARD_INDICES: readonly CardIndex[] = [0, 1, 2, 3, 4];
@@ -276,6 +277,29 @@ export function trimClues(clues: Clues): Clues {
   return [clues[0].trim(), clues[1].trim(), clues[2].trim(), clues[3].trim()];
 }
 
+// Shows a word with one capital first letter and the rest lowercase, for both Greek deck words and saved clues. Lowercasing the whole word before uppercasing the first code point lets the final-sigma rule see the real end of the word, so ΏΣ becomes Ώς rather than Ώσ. Plain toUpperCase keeps the tonos (ά becomes Ά), while the Greek locale would strip it. The first character is taken by code point so a letter outside the basic plane is not split.
+export function titleCaseWord(word: string): string {
+  const characters = Array.from(word.toLowerCase());
+  if (characters.length === 0) {
+    return word;
+  }
+  return characters[0].toUpperCase() + characters.slice(1).join("");
+}
+
+// Clue saving and card dealing use the same rule: Greek is title-cased, English is left as it is. The owner chose the room language rather than the clue's script, so in a Greek room a Latin clue changes too (NewYork becomes Newyork), and a hyphenated clue keeps only its first capital. Trim first so the case change never keeps surrounding whitespace.
+export function normaliseClues(clues: Clues, language: Language): Clues {
+  const trimmed = trimClues(clues);
+  if (language !== "el") {
+    return trimmed;
+  }
+  return [
+    titleCaseWord(trimmed[0]),
+    titleCaseWord(trimmed[1]),
+    titleCaseWord(trimmed[2]),
+    titleCaseWord(trimmed[3]),
+  ];
+}
+
 // A So Clover clue is one word, and a hyphen joins a compound instead of splitting it, so only whitespace inside the clue makes it invalid. Leading and trailing whitespace is a keyboard artefact that trimClues already removes on save, which is why the check trims before looking for whitespace. An empty clue is not valid either, so the lock counter can use this one rule.
 export function isValidClue(clue: string): boolean {
   const trimmed = clue.trim();
@@ -354,6 +378,15 @@ function turnDeckCard(card: Card): Card {
     card[(offset + 1) % card.length],
     card[(offset + 2) % card.length],
     card[(offset + 3) % card.length],
+  ];
+}
+
+function titleCaseCard(card: Card): Card {
+  return [
+    titleCaseWord(card[0]),
+    titleCaseWord(card[1]),
+    titleCaseWord(card[2]),
+    titleCaseWord(card[3]),
   ];
 }
 

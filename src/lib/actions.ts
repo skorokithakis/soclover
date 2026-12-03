@@ -4,19 +4,20 @@ import {
   room,
   updateGame,
   updatePlayer,
+  type GameRecord,
   type PlayerRecord,
 } from "./room.svelte";
 import {
   applyFirstCheck,
   check,
   deal,
+  normaliseClues,
   placeCard,
   releaseAllHolders,
   returnCardToPool,
   scoreCheck,
   setCardHolder,
   SLOT_COUNT,
-  trimClues,
   turnCard,
   type CardIndex,
   type Clues,
@@ -83,14 +84,18 @@ export async function playAgain(): Promise<void> {
 
 export async function saveClues(clues: Clues): Promise<void> {
   const player = requireLocalPlayer();
-  await updatePlayer(player.id, { clues: trimClues(clues) });
+  const game = requireGame();
+  await updatePlayer(player.id, {
+    clues: normaliseClues(clues, game.language),
+  });
 }
 
 export async function lockClues(clues: Clues): Promise<void> {
   const player = requireLocalPlayer();
+  const game = requireGame();
   // One write carries both the last edits and the lock, so a reload can never see a lock with newer text missing.
   await updatePlayer(player.id, {
-    clues: trimClues(clues),
+    clues: normaliseClues(clues, game.language),
     clues_locked: true,
   });
 }
@@ -264,6 +269,14 @@ function requireActiveClover(): { player: PlayerRecord; guess: Guess } {
     throw new Error("The clover in play has no guess.");
   }
   return { player, guess: player.guess };
+}
+
+function requireGame(): GameRecord {
+  const game = room.game;
+  if (game === null) {
+    throw new Error("There is no room.");
+  }
+  return game;
 }
 
 function requireLocalPlayer(): PlayerRecord {
