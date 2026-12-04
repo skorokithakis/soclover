@@ -7,11 +7,17 @@
   import GuessScreen from "./lib/screens/GuessScreen.svelte";
   import ResultsScreen from "./lib/screens/ResultsScreen.svelte";
   import { room } from "./lib/room.svelte";
+  import { cueRoomMovedOn } from "./lib/roomCue";
   import { keepScreenOn } from "./lib/wakeLock";
 
   // The effect re-runs on every change to the room, and keepScreenOn ignores the ones that leave the player in the same place. App never unmounts, so the lock does not need a cleanup that would release and request it again on each re-run.
   $effect(() => {
     keepScreenOn(room.game !== null);
+  });
+
+  // The effect re-runs for every game record, and cueRoomMovedOn stays silent for all but a change of phase or clover.
+  $effect(() => {
+    cueRoomMovedOn(room.game);
   });
 </script>
 

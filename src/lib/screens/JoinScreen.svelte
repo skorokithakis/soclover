@@ -212,6 +212,10 @@
           maxlength={20}
           autocomplete="name"
         />
+        <!-- Both Join room and Make a new room stay disabled while the name is empty, and without this line nothing on the screen says why. -->
+        {#if name.trim() === ""}
+          <p class="name-hint">Type your name to join or make a room.</p>
+        {/if}
       </div>
 
       <div class="field">
@@ -391,6 +395,15 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing-6);
+  }
+
+  /* The same treatment as the one-word hint on the clue screen: the danger red is too light on the page green for small text. */
+  .name-hint {
+    margin: 0;
+    color: var(--colour-ink);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
   }
 
   .field label {
