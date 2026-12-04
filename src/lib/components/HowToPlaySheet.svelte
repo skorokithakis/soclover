@@ -124,7 +124,8 @@
     max-width: none;
     max-height: none;
     margin: 0;
-    padding: 0;
+    /* The same page padding as the screens, so the card has room around it on every side instead of touching the edges of the window. */
+    padding: var(--spacing-20) 15px;
     border: 0;
     /* A short phone cannot show all three steps and the tips together, so the sheet scrolls instead of cutting the tips off. */
     overflow: auto;
@@ -137,7 +138,6 @@
   .sheet-column {
     width: 100%;
     max-width: 390px;
-    min-height: 100%;
     margin: 0 auto;
     padding: var(--spacing-20);
     display: flex;
