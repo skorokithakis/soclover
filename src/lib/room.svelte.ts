@@ -36,6 +36,9 @@ export interface PlayerRecord {
   updated: string;
 }
 
+// A player of the current round. Having cards is what the round lists use to tell a round player from someone who joined after the deal, and every screen that shows a clover needs those cards.
+export type RoundPlayer = PlayerRecord & { cards: Cards };
+
 // The code is deliberately missing because the server rejects a game update that submits it.
 type GameUpdate = Partial<
   Pick<GameRecord, "language" | "phase" | "current_index">
@@ -109,8 +112,10 @@ class RoomSession {
   }
 
   // A player who joins while Start game writes the deals has no cards and takes no part in the round. Every phase that plays the round reads this list so that player neither holds a lock nor takes a turn.
-  get roundPlayers(): PlayerRecord[] {
-    return this.players.filter((player) => player.cards !== null);
+  get roundPlayers(): RoundPlayer[] {
+    return this.players.filter(
+      (player): player is RoundPlayer => player.cards !== null,
+    );
   }
 
   get host(): PlayerRecord | null {

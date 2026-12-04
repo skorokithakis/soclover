@@ -4,6 +4,8 @@
   import { transmit } from "../sound";
   import CloverMark from "./CloverMark.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import HowToPlayButton from "./HowToPlayButton.svelte";
+  import IconButton from "./IconButton.svelte";
 
   interface Props {
     roomCode: string;
@@ -68,10 +70,10 @@
       <span class="room-code">{copied ? "Copied" : roomCode}</span>
     </button>
 
-    <button
-      class="leave-button"
-      type="button"
-      aria-label="Leave room"
+    <HowToPlayButton />
+
+    <IconButton
+      label="Leave room"
       disabled={leaving}
       onclick={() => (confirmingLeave = true)}
     >
@@ -90,7 +92,7 @@
         <path d="M16 8l4 4-4 4"></path>
         <path d="M20 12h-8"></path>
       </svg>
-    </button>
+    </IconButton>
   </div>
 </header>
 
@@ -151,30 +153,7 @@
     text-transform: uppercase;
   }
 
-  .leave-button {
-    flex: none;
-    width: 32px;
-    height: 32px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 0;
-    background: var(--colour-surface);
-    color: var(--colour-ink);
-    border: 2px solid var(--colour-ink);
-    border-radius: 50%;
-    cursor: pointer;
-  }
-
-  .leave-button:disabled {
-    background: var(--colour-disabled-surface);
-    color: var(--colour-disabled-ink);
-    border-color: var(--colour-disabled-border);
-    cursor: not-allowed;
-  }
-
-  .room-badge:focus-visible,
-  .leave-button:focus-visible {
+  .room-badge:focus-visible {
     outline: 3px solid var(--colour-yellow);
     outline-offset: 2px;
   }

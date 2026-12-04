@@ -2,16 +2,17 @@
   import { untrack } from "svelte";
   import { playAgain } from "../actions";
   import Button from "../components/Button.svelte";
+  import CloverRecapSheet from "../components/CloverRecapSheet.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
-  import { leaveRoom, room, type PlayerRecord } from "../room.svelte";
+  import { leaveRoom, room, type RoundPlayer } from "../room.svelte";
   import { FIRST_CHECK_SCORE, type Clues } from "../rules";
 
   let busy = $state(false);
 
   // A player who leaves after the results deletes their record, and every other phone would drop that row and shrink the team score. The round is over, so the screen keeps the last record of each player it has seen. The list lives here rather than in the room because App mounts this screen only for the results phase, and that unmount is what lets the next round start from the room's current players.
-  let roundPlayers = $state.raw<PlayerRecord[]>(room.roundPlayers);
+  let roundPlayers = $state.raw<RoundPlayer[]>(room.roundPlayers);
 
   $effect(() => {
     const current = room.roundPlayers;
@@ -38,6 +39,15 @@
     roundPlayers.reduce((total, player) => total + player.score, 0),
   );
   const maximumScore = $derived(roundPlayers.length * FIRST_CHECK_SCORE);
+
+  // The sheet reads the kept list, not the room, so a player who left the room after the results can still have their clover opened.
+  let openedPlayerId = $state<string | null>(null);
+  const openedPlayerIndex = $derived(
+    roundPlayers.findIndex((player) => player.id === openedPlayerId),
+  );
+  const openedPlayer = $derived(
+    openedPlayerIndex === -1 ? null : roundPlayers[openedPlayerIndex],
+  );
 
   async function handlePlayAgain(): Promise<void> {
     busy = true;
@@ -87,7 +97,11 @@
   {#snippet rest()}
     <div class="player-list">
       {#each roundPlayers as player, index (player.id)}
-        <div class="player">
+        <button
+          class="player"
+          type="button"
+          onclick={() => (openedPlayerId = player.id)}
+        >
           <PlayerAvatar name={player.name} colourIndex={index} size={34} />
           <div class="player-detail">
             <div class="player-heading">
@@ -104,7 +118,21 @@
           >
             {player.score}
           </div>
-        </div>
+          <svg
+            class="chevron"
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M9 5l7 7-7 7"></path>
+          </svg>
+        </button>
       {/each}
     </div>
 
@@ -119,6 +147,15 @@
     </Button>
   {/snippet}
 </PageFrame>
+
+{#if openedPlayer !== null}
+  <CloverRecapSheet
+    player={openedPlayer}
+    cloverIndex={openedPlayerIndex}
+    cloverCount={roundPlayers.length}
+    onclose={() => (openedPlayerId = null)}
+  />
+{/if}
 
 <style>
   .team-card {
@@ -180,10 +217,14 @@
   }
 
   .player {
+    width: 100%;
     display: flex;
     align-items: center;
     gap: var(--spacing-12);
-    padding: var(--spacing-8) var(--spacing-12);
+    padding: var(--spacing-8) var(--spacing-8) var(--spacing-8)
+      var(--spacing-12);
+    text-align: left;
+    cursor: pointer;
     background: var(--colour-surface);
     border: 2px solid var(--colour-ink);
     border-radius: var(--radius-card);
@@ -242,6 +283,17 @@
 
   .points.perfect {
     background: var(--colour-yellow);
+  }
+
+  .chevron {
+    flex: none;
+    /* The gap before the chevron and the row's right padding would put it further from the edge than the reference, which has it almost against the padding. */
+    margin-left: -4px;
+  }
+
+  .player:focus-visible {
+    outline: 3px solid var(--colour-yellow);
+    outline-offset: 2px;
   }
 
   .spacer {

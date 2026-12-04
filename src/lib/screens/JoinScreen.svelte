@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import Button from "../components/Button.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
+  import HowToPlayButton from "../components/HowToPlayButton.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import WordCard from "../components/WordCard.svelte";
   import {
@@ -169,6 +170,7 @@
   }
 </script>
 
+<!-- The join screen has no top bar, so its "?" button sits in the title. -->
 <PageFrame layout="fixed" gap={18}>
   {#snippet stage()}
     <div class="cards" aria-hidden="true">
@@ -195,7 +197,10 @@
     </div>
 
     <div class="intro">
-      <h1>So Clover</h1>
+      <div class="intro-head">
+        <h1>So Clover</h1>
+        <HowToPlayButton />
+      </div>
       <p>A word game for 2 to 16 players. Each player uses their own phone.</p>
     </div>
   {/snippet}
@@ -367,6 +372,13 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing-8);
+  }
+
+  .intro-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--spacing-12);
   }
 
   .intro h1 {

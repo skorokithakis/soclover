@@ -6,6 +6,8 @@
   import ClueScreen from "./lib/screens/ClueScreen.svelte";
   import GuessScreen from "./lib/screens/GuessScreen.svelte";
   import ResultsScreen from "./lib/screens/ResultsScreen.svelte";
+  import HowToPlaySheet from "./lib/components/HowToPlaySheet.svelte";
+  import { howToPlay } from "./lib/howToPlay.svelte";
   import { room } from "./lib/room.svelte";
   import { cueRoomMovedOn } from "./lib/roomCue";
   import { keepScreenOn } from "./lib/wakeLock";
@@ -38,4 +40,9 @@
   {/if}
 {:else if room.game.phase === "guess"}
   <GuessScreen />
+{/if}
+
+<!-- One sheet serves every screen, so a "?" button can open it from any of them without each screen mounting its own. -->
+{#if howToPlay.open}
+  <HowToPlaySheet step={howToPlay.step} />
 {/if}

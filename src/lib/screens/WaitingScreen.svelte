@@ -5,7 +5,9 @@
 </script>
 
 <PageFrame gap={18}>
-  <TopBar roomCode={room.game?.code ?? ""} />
+  {#snippet topBar()}
+    <TopBar roomCode={room.game?.code ?? ""} />
+  {/snippet}
 
   <div class="message">
     <h1>The game started without you</h1>

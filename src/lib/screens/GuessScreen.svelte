@@ -17,6 +17,7 @@
   import CloverBoard from "../components/CloverBoard.svelte";
   import ClueLeaf from "../components/ClueLeaf.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
+  import DoneCloverBoard from "../components/DoneCloverBoard.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
   import TopBar from "../components/TopBar.svelte";
@@ -26,7 +27,6 @@
   } from "../components/WordCard.svelte";
   import { room, type GuessState } from "../room.svelte";
   import {
-    check,
     FIRST_CHECK_SCORE,
     SLOT_COUNT,
     triedSlots,
@@ -101,16 +101,8 @@
       ? turnedBoard.degrees
       : 0,
   );
-  const currentLeaf = $derived(leafAtTop(boardRotation));
   const showingAnswer = $derived(done && answerForCloverId === author?.id);
-  // The done state shows the final placement, which may have changed since the first check, so its marks are recomputed instead of read from fixed and tried.
-  const checkedSlots = $derived(done && guess !== null ? check(guess) : []);
-  const tickSlots = $derived(done ? checkedSlots : fixedSlots);
-  const crossSlots = $derived(
-    done
-      ? SLOT_INDICES.filter((slotIndex) => !checkedSlots.includes(slotIndex))
-      : markedSlots,
-  );
+  const currentLeaf = $derived(leafAtTop(boardRotation));
   const filledCount = $derived(
     guess === null
       ? 0
@@ -472,82 +464,93 @@
   {/snippet}
 
   {#snippet stage()}
-    <div class="board-row">
-      <!-- A new board for each clover starts upright without a transition. Resetting the angle on the same board would animate back from, say, -720deg and spin twice. -->
-      {#key author?.id}
-        <CloverBoard rotation={boardRotation}>
-          {#snippet slots()}
-            {#each SLOT_INDICES as slotIndex (slotIndex)}
-              {@const cardIndex =
-                done && showingAnswer
+    <!-- A new board for each clover starts upright without a transition. Resetting the angle on the same board would animate back from, say, -720deg and spin twice. The finished board is keyed as well: after a reconnect the room can jump from one finished clover to another that is already finished, and that clover must also mount upright rather than animate back from the old angle. -->
+    {#key author?.id}
+      {#if done}
+        <DoneCloverBoard
+          {cards}
+          {guess}
+          clues={author?.clues ?? null}
+          rotation={boardRotation}
+          {showingAnswer}
+          onturn={setBoardRotation}
+        />
+      {:else}
+        <div class="board-row">
+          <CloverBoard rotation={boardRotation}>
+            {#snippet slots()}
+              {#each SLOT_INDICES as slotIndex (slotIndex)}
+                {@const cardIndex = showingAnswer
                   ? slotIndex
                   : (guess?.slots[slotIndex] ?? null)}
-              {@const card =
-                cards === null || cardIndex === null ? null : cards[cardIndex]}
-              {@const turn =
-                (done && showingAnswer) || cardIndex === null || guess === null
-                  ? 0
-                  : guess.rotations[cardIndex]}
-              <!-- The slot list is keyed by slot, so without this key a card that lands in a slot would reuse the WordCard of the card that left it, and that WordCard would animate from the old card's turn to the new card's turn. A new WordCard for each card starts at its own turn without a transition. A tap turn keeps the same card index, so it still animates. -->
-              {#key cardIndex}
-                <CardSlot
-                  {slotIndex}
-                  words={card === null ? null : wordsForCard(card)}
-                  {turn}
-                  shadowRotation={boardRotation}
-                  outerEdges={showingAnswer
-                    ? OUTER_EDGES_BY_SLOT[slotIndex]
-                    : edgesForSlot(slotIndex, turn)}
-                  showTick={!showingAnswer && tickSlots.includes(slotIndex)}
-                  showCross={!showingAnswer && crossSlots.includes(slotIndex)}
-                  holder={cardIndex === null
-                    ? undefined
-                    : (holderFor(cardIndex) ?? undefined)}
-                  dragging={cardIndex !== null && isDragging(cardIndex)}
-                  dropTarget={canAct &&
-                    !done &&
-                    !fixedSlots.includes(slotIndex)}
-                  onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
-                />
-              {/key}
-            {/each}
-          {/snippet}
+                {@const card =
+                  cards === null || cardIndex === null
+                    ? null
+                    : cards[cardIndex]}
+                {@const turn =
+                  showingAnswer || cardIndex === null || guess === null
+                    ? 0
+                    : guess.rotations[cardIndex]}
+                <!-- The slot list is keyed by slot, so without this key a card that lands in a slot would reuse the WordCard of the card that left it, and that WordCard would animate from the old card's turn to the new card's turn. A new WordCard for each card starts at its own turn without a transition. A tap turn keeps the same card index, so it still animates. -->
+                {#key cardIndex}
+                  <CardSlot
+                    {slotIndex}
+                    words={card === null ? null : wordsForCard(card)}
+                    {turn}
+                    shadowRotation={boardRotation}
+                    outerEdges={showingAnswer
+                      ? OUTER_EDGES_BY_SLOT[slotIndex]
+                      : edgesForSlot(slotIndex, turn)}
+                    showTick={!showingAnswer && fixedSlots.includes(slotIndex)}
+                    showCross={!showingAnswer &&
+                      markedSlots.includes(slotIndex)}
+                    holder={cardIndex === null
+                      ? undefined
+                      : (holderFor(cardIndex) ?? undefined)}
+                    dragging={cardIndex !== null && isDragging(cardIndex)}
+                    dropTarget={canAct && !fixedSlots.includes(slotIndex)}
+                    onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
+                  />
+                {/key}
+              {/each}
+            {/snippet}
 
-          {#snippet topLeaf()}
-            <ClueLeaf
-              edge="top"
-              state={clueFor(0) === "" ? "empty" : "text"}
-              text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
-              onclick={currentLeaf === 0 ? undefined : () => showLeaf(0)}
-            />
-          {/snippet}
-          {#snippet rightLeaf()}
-            <ClueLeaf
-              edge="right"
-              state={clueFor(1) === "" ? "empty" : "text"}
-              text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
-              onclick={currentLeaf === 1 ? undefined : () => showLeaf(1)}
-            />
-          {/snippet}
-          {#snippet bottomLeaf()}
-            <ClueLeaf
-              edge="bottom"
-              state={clueFor(2) === "" ? "empty" : "text"}
-              text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
-              onclick={currentLeaf === 2 ? undefined : () => showLeaf(2)}
-            />
-          {/snippet}
-          {#snippet leftLeaf()}
-            <ClueLeaf
-              edge="left"
-              state={clueFor(3) === "" ? "empty" : "text"}
-              text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
-              onclick={currentLeaf === 3 ? undefined : () => showLeaf(3)}
-            />
-          {/snippet}
-        </CloverBoard>
-      {/key}
-    </div>
+            {#snippet topLeaf()}
+              <ClueLeaf
+                edge="top"
+                state={clueFor(0) === "" ? "empty" : "text"}
+                text={clueFor(0) === "" ? "Clue 1" : clueFor(0)}
+                onclick={currentLeaf === 0 ? undefined : () => showLeaf(0)}
+              />
+            {/snippet}
+            {#snippet rightLeaf()}
+              <ClueLeaf
+                edge="right"
+                state={clueFor(1) === "" ? "empty" : "text"}
+                text={clueFor(1) === "" ? "Clue 2" : clueFor(1)}
+                onclick={currentLeaf === 1 ? undefined : () => showLeaf(1)}
+              />
+            {/snippet}
+            {#snippet bottomLeaf()}
+              <ClueLeaf
+                edge="bottom"
+                state={clueFor(2) === "" ? "empty" : "text"}
+                text={clueFor(2) === "" ? "Clue 3" : clueFor(2)}
+                onclick={currentLeaf === 2 ? undefined : () => showLeaf(2)}
+              />
+            {/snippet}
+            {#snippet leftLeaf()}
+              <ClueLeaf
+                edge="left"
+                state={clueFor(3) === "" ? "empty" : "text"}
+                text={clueFor(3) === "" ? "Clue 4" : clueFor(3)}
+                onclick={currentLeaf === 3 ? undefined : () => showLeaf(3)}
+              />
+            {/snippet}
+          </CloverBoard>
+        </div>
+      {/if}
+    {/key}
   {/snippet}
 
   {#snippet rest()}
@@ -653,7 +656,7 @@
 {#if done && author !== null && confirmingNextForAuthorId === author.id}
   <ConfirmDialog
     title={lastClover ? "See the results?" : "Go to the next clover?"}
-    message="You will not be able to see this clover again. Everyone moves on with you."
+    message="Everyone moves on with you. You can see this clover again on the results screen."
     confirmLabel={lastClover ? "See results" : "Next clover"}
     cancelLabel="Stay"
     onconfirm={confirmNextClover}
