@@ -16,6 +16,7 @@ const NOTES = [
 ];
 
 // iOS and Chrome play sound only from a context that was created or resumed while the browser saw a tap. The first tap in the page creates the context and every later tap resumes it, because iOS suspends the context after the page was in the background. The context is separate from the ones in sound.ts, which exist only for a transmission or a listening session and run at the sample rate ggwave needs.
+// On an iPhone in silent mode, iOS mutes Web Audio, so the chime is silent there and the phone gets no cue at all (iOS has no vibration for web pages). The owner checked this on a real iPhone and chose to keep it: a phone on silent stays silent. Setting navigator.audioSession.type to "playback" would play through silent mode, but it stops the player's music for good and makes iOS refuse the microphone that the Listen button needs.
 let context: AudioContext | null = null;
 
 function unlockAudio(): void {
