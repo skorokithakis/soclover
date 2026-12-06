@@ -117,14 +117,14 @@ body {
 }
 
 body {
-  min-height: 100dvh;
+  min-height: 100svh;
   background: var(--colour-page);
   color: var(--colour-ink);
   font-family: var(--font-body);
 }
 
 #app {
-  min-height: 100dvh;
+  min-height: 100svh;
 }
 
 button,

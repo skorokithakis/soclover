@@ -59,7 +59,7 @@
 
 <style>
   .page {
-    min-height: 100dvh;
+    min-height: 100svh;
     /* The turning board's corners reach past its box and briefly make the document taller, which flashes a scroll bar and shifts the centred layout. Clipping at the page, not at the stage, lets the board reach beyond the stage during the turn without making the document larger. It is clip rather than hidden so the page does not become a scroll container. */
     overflow: clip;
     background: var(--colour-page);
@@ -70,7 +70,8 @@
   .screen {
     width: 100%;
     max-width: 390px;
-    min-height: 100dvh;
+    /* The small viewport height (toolbars shown) rather than 100dvh: on Vivaldi for Android, 100dvh was taller than the visible area, so the main action pinned to the bottom fell below the edge of the screen. The cost is a gap under the action while the browser hides its toolbars. */
+    min-height: 100svh;
     margin: 0 auto;
     padding: var(--spacing-20) 15px;
     display: flex;
