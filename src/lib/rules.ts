@@ -68,10 +68,10 @@ interface PlayerDeal {
 
 type CheckAttempt = "first" | "second";
 
-// The Greek deck is authored in uppercase, but every screen shows the cards in title case. Converting once when the deck is loaded keeps the raw list untouched and means the room always stores the words it displays, while English keeps its uppercase list.
+// Each deck is dealt as it is stored: English in uppercase, Greek exactly as printed with its accents.
 const cardsByLanguage: Record<Language, readonly Card[]> = {
   en: englishCards,
-  el: greekCards.map(titleCaseCard),
+  el: greekCards,
 };
 
 const CARD_INDICES: readonly CardIndex[] = [0, 1, 2, 3, 4];
@@ -277,7 +277,7 @@ export function trimClues(clues: Clues): Clues {
   return [clues[0].trim(), clues[1].trim(), clues[2].trim(), clues[3].trim()];
 }
 
-// Shows a word with one capital first letter and the rest lowercase, for both Greek deck words and saved clues. Lowercasing the whole word before uppercasing the first code point lets the final-sigma rule see the real end of the word, so ΏΣ becomes Ώς rather than Ώσ. Plain toUpperCase keeps the tonos (ά becomes Ά), while the Greek locale would strip it. The first character is taken by code point so a letter outside the basic plane is not split.
+// Shows a word with one capital first letter and the rest lowercase, for saved clues in a Greek room. Lowercasing the whole word before uppercasing the first code point lets the final-sigma rule see the real end of the word, so ΏΣ becomes Ώς rather than Ώσ. Plain toUpperCase keeps the tonos (ά becomes Ά), while the Greek locale would strip it. The first character is taken by code point so a letter outside the basic plane is not split.
 export function titleCaseWord(word: string): string {
   const characters = Array.from(word.toLowerCase());
   if (characters.length === 0) {
@@ -286,7 +286,7 @@ export function titleCaseWord(word: string): string {
   return characters[0].toUpperCase() + characters.slice(1).join("");
 }
 
-// Clue saving and card dealing use the same rule: Greek is title-cased, English is left as it is. The owner chose the room language rather than the clue's script, so in a Greek room a Latin clue changes too (NewYork becomes Newyork), and a hyphenated clue keeps only its first capital. Trim first so the case change never keeps surrounding whitespace.
+// Clue saving title-cases Greek and leaves English as it is. Card words are never touched, because the decks already hold them exactly as they should be shown. The owner chose the room language rather than the clue's script, so in a Greek room a Latin clue changes too (NewYork becomes Newyork), and a hyphenated clue keeps only its first capital. Trim first so the case change never keeps surrounding whitespace.
 export function normaliseClues(clues: Clues, language: Language): Clues {
   const trimmed = trimClues(clues);
   if (language !== "el") {
@@ -370,7 +370,7 @@ function copyHolders(holders: Guess["holders"]): Guess["holders"] {
   return [holders[0], holders[1], holders[2], holders[3], holders[4]];
 }
 
-// The deck always lists the alphabetically first word on top, so every card would share the same shape of answer. A random cyclic turn of the four words hides that while keeping their order around the card.
+// The English deck lists the alphabetically first word on top, so every card would share the same shape of answer. The Greek list does not follow that order, but a fixed top word would still repeat between games. A random cyclic turn of the four words hides this while keeping their order around the card.
 function turnDeckCard(card: Card): Card {
   const offset = Math.floor(Math.random() * card.length);
   return [
@@ -378,15 +378,6 @@ function turnDeckCard(card: Card): Card {
     card[(offset + 1) % card.length],
     card[(offset + 2) % card.length],
     card[(offset + 3) % card.length],
-  ];
-}
-
-function titleCaseCard(card: Card): Card {
-  return [
-    titleCaseWord(card[0]),
-    titleCaseWord(card[1]),
-    titleCaseWord(card[2]),
-    titleCaseWord(card[3]),
   ];
 }
 

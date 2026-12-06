@@ -263,8 +263,7 @@ describe("title case", () => {
 });
 
 describe.each(["en", "el"] as const)("%s deal", (language) => {
-  // The deal stores the Greek deck in the title case that the screens show, so the comparison deck follows the same rule.
-  const deck = language === "en" ? englishCards : greekCards.map(titleCaseCard);
+  const deck = language === "en" ? englishCards : greekCards;
   const maximumPlayerCount = Math.floor(deck.length / CARD_COUNT);
 
   it("deals whole cards, each a cyclic turn of one deck card", () => {
@@ -301,13 +300,4 @@ function isCyclicTurn(card: Card, deckCard: Card): boolean {
   return [0, 1, 2, 3].some((offset) =>
     card.every((word, index) => word === deckCard[(index + offset) % 4]),
   );
-}
-
-function titleCaseCard(card: Card): Card {
-  return [
-    titleCaseWord(card[0]),
-    titleCaseWord(card[1]),
-    titleCaseWord(card[2]),
-    titleCaseWord(card[3]),
-  ];
 }
