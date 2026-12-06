@@ -154,12 +154,11 @@
     return `${correctCount} cards are correct and stay. Move or turn the wrong ones, then check again. You get 1 point for each correct card.`;
   });
 
-  const poolLabel = $derived.by(() => {
-    if (secondTry) {
-      return "Tap a card to turn it, or drag it to another slot.";
-    }
-    return "Cards: drag to a slot, tap to turn";
-  });
+  const poolHint = $derived(
+    secondTry
+      ? "Tap a card to turn it, or drag it to another slot."
+      : "Drag a card to a slot, tap it to turn it.",
+  );
 
   const mainLabel = $derived.by(() => {
     if (done) {
@@ -590,10 +589,9 @@
 
     {#if !done}
       <div class="pool-section">
+        <!-- No "Cards" header: the cards are plain to see, and phone height is too short to spend a line on it. -->
         {#if canAct}
-          <div class={secondTry ? "pool-hint" : "pool-label"}>{poolLabel}</div>
-        {:else}
-          <div class="pool-label">Cards</div>
+          <div class="pool-hint">{poolHint}</div>
         {/if}
         <div class="pool" data-drop-pool>
           {#each guess?.pool ?? [] as cardIndex (cardIndex)}
@@ -723,14 +721,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing-10);
-  }
-
-  .pool-label {
-    color: var(--colour-ink-secondary);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .pool-hint {
