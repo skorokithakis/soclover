@@ -134,10 +134,10 @@
     font-family: var(--font-body);
   }
 
-  /* The steps sit on the surface card, as in the mockup, and the card is limited to the phone width so its lines stay readable on a desktop. */
+  /* The steps sit on the surface card, as in the mockup, and the card is limited to the width of the phone column, so its lines stay readable on a desktop. */
   .sheet-column {
     width: 100%;
-    max-width: 390px;
+    max-width: var(--column-size);
     margin: 0 auto;
     padding: var(--spacing-20);
     display: flex;

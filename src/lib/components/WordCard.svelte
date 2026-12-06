@@ -7,6 +7,9 @@
     bottom: string;
     left: string;
   }
+
+  // A word is as wide in ems on every card, so each distinct word is measured once per page, whoever shows it. The same card can be in the pool and under the pointer at once, and the board can show a card that the recap shows later.
+  const wordWidths = new Map<string, number>();
 </script>
 
 <script lang="ts">
@@ -71,11 +74,11 @@
         ? `${size}px`
         : size,
   );
-  // 108px and 118px both use 12px words in the reference; smaller explicit cards scale down from there. A desktop board raises the cap with the board, so a pool card and the card that follows the pointer keep the words of the picked card.
+  // 108px and 118px cards both use the base word size; smaller explicit cards scale down from there. A desktop board raises the cap with the board, so a pool card and the card that follows the pointer keep the words of the picked card.
   const cardFontSize = $derived(
     size === undefined
       ? undefined
-      : `min(var(--word-font-cap, 12px), calc(var(--word-card-size, 118px) * 12 / 108))`,
+      : `min(var(--word-font-cap, 14px), calc(var(--word-card-size, 118px) * 14 / 108))`,
   );
   const tagColour = $derived(
     holderColourIndex === undefined
@@ -84,10 +87,66 @@
   );
   const interactive = $derived(onpointerdown !== undefined);
 
-  // The card face was drawn around nine-letter words, so longer ones shrink in proportion to their length. The result is about the width of a nine-letter word, which keeps the last letters clear of the neighbouring edges. Array.from counts characters rather than UTF-16 units, matching the long-word class below.
-  function edgeFontScale(word: string): number {
-    const length = Array.from(word).length;
-    return length > 9 ? 9 / length : 1;
+  let card: HTMLElement;
+  let turningFace: HTMLElement;
+  let measurer: HTMLSpanElement;
+  // One scale per entry of edges, applied as a ratio of the card's word size.
+  let wordScales = $state([1, 1, 1, 1]);
+
+  // A word can only meet the words on the two edges beside it in a corner, and it reaches into that corner only as deep as its padding and line height. So when no word is wider than the card minus that depth on both sides, no two words can ever meet, however long they are. A word that fits keeps the base size. A wider one shrinks by the ratio of the two widths.
+  //
+  // Both widths are divided by the word size first, so the ratio is the same at every card size and on a board that grows with the window. One measurement per word is then enough for the whole page, with nothing watching the card for size changes.
+  //
+  // The waiting happens here rather than inside fitWords, so the card's elements are only read while the card is still the one that asked. A card that leaves the screen while a font is loading would otherwise be measured after its bound elements were cleared.
+  $effect(() => {
+    const cardWords = edges.map((edge) => words[edge.name]);
+    let cancelled = false;
+    loadWordFonts(cardWords).then(() => {
+      if (!cancelled) {
+        wordScales = fitWords(cardWords);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // Waiting for the document's fonts is not enough: that promise has already resolved once the join screen's Latin font is loaded, and a Greek card mounted afterwards would be measured in the fallback font. So the display font is loaded explicitly for each word. Chromium loads every family of the list that matches the weight and style, whatever letters the word has, so an English card downloads the Greek font as well; it is 7.6 KB. A word measured before is skipped, because every width in the cache was measured after its own font had loaded.
+  function loadWordFonts(cardWords: string[]): Promise<void> {
+    // The shorthand is built from the measurer's own computed style, so the browser loads exactly the families, weight and size the words are shown in.
+    const text = getComputedStyle(measurer);
+    const font = `${text.fontStyle} ${text.fontWeight} ${text.fontSize} ${text.fontFamily}`;
+    return Promise.all(
+      cardWords
+        .filter((word) => !wordWidths.has(word))
+        .map((word) => document.fonts.load(font, word)),
+    ).then(() => undefined);
+  }
+
+  function fitWords(cardWords: string[]): number[] {
+    const textSize = getComputedStyle(measurer);
+    const fontSize = Number.parseFloat(textSize.fontSize);
+    const cornerDepth =
+      Number.parseFloat(textSize.paddingTop) +
+      Number.parseFloat(textSize.lineHeight);
+    // The words start at the inner edge of the turning face's border, not at the outer edge of the card, so the width they can use is the width inside that border.
+    const cardWidth = Number.parseFloat(getComputedStyle(card).width);
+    const borderWidth = Number.parseFloat(
+      getComputedStyle(turningFace).borderLeftWidth,
+    );
+    const safeWidthInEms =
+      (cardWidth - 2 * borderWidth - 2 * cornerDepth) / fontSize;
+
+    return cardWords.map((word) => {
+      let widthInEms = wordWidths.get(word);
+      if (widthInEms === undefined) {
+        measurer.textContent = word;
+        widthInEms =
+          Number.parseFloat(getComputedStyle(measurer).width) / fontSize;
+        wordWidths.set(word, widthInEms);
+      }
+      return Math.min(1, safeWidthInEms / widthInEms);
+    });
   }
 
   // The shadow is a drop-shadow on a wrapper in the tilted face's coordinates: it follows the card's outline as the card turns, while its offset stays in the face's frame. A box-shadow on the turning card would swing its offset around with the quarter turn, and a shadow on the untilted outer element stayed square and showed as a detached dark edge behind a tilted card. Multiplying the 3px offset by the inverse of the screen rotation plus the tilt keeps it pointing down and right after the board turns or the card tilts.
@@ -129,6 +188,7 @@
   style:--card-shadow-x={shadowOffsetX}
   style:--card-shadow-y={shadowOffsetY}
   {onpointerdown}
+  bind:this={card}
 >
   <div class="face" style:transform={`rotate(${tilt}deg)`}>
     <!-- The wrapper carries the shadow so it can sit in the tilted face's coordinates and stay outside the turning card. The angle is set here rather than on .word-card because the registered property does not inherit. -->
@@ -136,13 +196,16 @@
       class="turn-frame"
       style:--card-shadow-angle={`${shadowRotation + tilt}deg`}
     >
-      <div class="turn" style:transform={`rotate(${animatedTurn}deg)`}>
-        {#each edges as edge (edge.name)}
+      <div
+        class="turn"
+        bind:this={turningFace}
+        style:transform={`rotate(${animatedTurn}deg)`}
+      >
+        {#each edges as edge, index (edge.name)}
           <div
             class="edge"
             class:outer={outerEdges.includes(edge.name)}
-            class:long={Array.from(words[edge.name]).length > 8}
-            style:--word-scale={edgeFontScale(words[edge.name])}
+            style:--word-scale={wordScales[index]}
             style:transform={`rotate(${edge.rotation}deg)`}
           >
             {words[edge.name]}
@@ -152,12 +215,15 @@
         <div class="clover">
           <!-- The owner asked for a larger clover: 36px on a 118px card. The words sit about 19px in from each edge, so above about 40px the clover would crowd them. -->
           <CloverMark
-            size="calc(var(--word-card-font-size, 12px) * 36 / 12)"
+            size="calc(var(--word-card-unit, 12px) * 36 / 12)"
             colour="var(--colour-clover)"
           />
         </div>
       </div>
     </div>
+
+    <!-- Measures words in the card's word font, outside the turning and tilting layers, so the widths do not depend on how the card is shown. -->
+    <span class="measure" bind:this={measurer}></span>
 
     {#if nameTag}
       <div class="name-tag" style:background={tagColour}>{nameTag}</div>
@@ -194,13 +260,15 @@
 
 <style>
   .word-card {
+    /* Everything on the card except the words was drawn against the 12px word size of a 118px card. The words have their own base size now and shrink to fit, so the clover, the border radius, the name tag, the result mark and the shadow keep that 12px unit and stay as they were. */
+    --word-card-unit: calc(var(--word-card-font-size, 14px) * 12 / 14);
     position: relative;
     flex: none;
     width: var(--word-card-size, 118px);
     height: var(--word-card-size, 118px);
     padding: 0;
     border: 0;
-    border-radius: calc(var(--word-card-font-size, 12px) * 14 / 12);
+    border-radius: calc(var(--word-card-unit, 12px) * 14 / 12);
     overflow: visible;
     background: transparent;
     color: inherit;
@@ -236,7 +304,7 @@
 
   /* The wrapping layer is where the shadow lives, so the shadow can follow the turning card's outline without rotating with it. The numeric filter stays as the fallback, so a browser that cannot parse cos()/sin() keeps the old shadow instead of losing it entirely. */
   .turn-frame {
-    --card-shadow-scale: calc(var(--word-card-font-size, 12px) * 3 / 12);
+    --card-shadow-scale: calc(var(--word-card-unit, 12px) * 3 / 12);
     position: absolute;
     inset: 0;
     filter: drop-shadow(
@@ -270,7 +338,7 @@
     inset: 0;
     background: var(--colour-surface);
     border: 2px solid var(--colour-ink);
-    border-radius: calc(var(--word-card-font-size, 12px) * 14 / 12);
+    border-radius: calc(var(--word-card-unit, 12px) * 14 / 12);
     transition: transform 250ms ease;
   }
 
@@ -283,32 +351,38 @@
     }
   }
 
-  .edge {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: calc(var(--word-card-font-size, 12px) * 7 / 12);
-    color: var(--colour-ink-muted);
+  /* The measurer shares the text styles of an edge, so a measured width is the width the word has on the card. */
+  .edge,
+  .measure {
+    padding-top: calc(var(--word-card-unit, 12px) * 7 / 12);
     font-family: var(--font-display);
-    font-size: var(--word-card-font-size, 12px);
     font-weight: 800;
     line-height: 1;
     letter-spacing: 0.04em;
     white-space: nowrap;
   }
 
-  .edge.outer {
-    color: var(--colour-ink);
+  .edge {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    color: var(--colour-ink-muted);
+    font-size: calc(var(--word-card-font-size, 14px) * var(--word-scale, 1));
   }
 
-  /* Nine-letter words reach the corners on the smallest cards. A slightly smaller, tighter face keeps them clear of the neighbouring edges without changing shorter reference words. Words longer than nine shrink further by the same proportion, so they stay about as wide as a nine-letter word instead of running into the neighbouring edges. */
-  .edge.long {
-    font-size: calc(
-      var(--word-card-font-size, 12px) * 0.9 * var(--word-scale, 1)
-    );
-    letter-spacing: 0.01em;
+  /* Absolutely positioned and hidden, never transformed: the card and the board can be mid-turn while a word is measured, and a transformed element would report a rotated width. */
+  .measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    font-size: var(--word-card-font-size, 14px);
+  }
+
+  .edge.outer {
+    color: var(--colour-ink);
   }
 
   .clover {
@@ -322,14 +396,14 @@
   /* The 2px in the name tag and mark offsets is the card border's width. The border moved from .face to the turning layer, so these offsets now start from the outer edge and add the border to stay where they were. */
   .name-tag {
     position: absolute;
-    top: calc(var(--word-card-font-size, 12px) * -12 / 12 + 2px);
-    left: calc(var(--word-card-font-size, 12px) * 8 / 12 + 2px);
-    padding: 1px calc(var(--word-card-font-size, 12px) * 8 / 12);
+    top: calc(var(--word-card-unit, 12px) * -12 / 12 + 2px);
+    left: calc(var(--word-card-unit, 12px) * 8 / 12 + 2px);
+    padding: 1px calc(var(--word-card-unit, 12px) * 8 / 12);
     background: var(--colour-lilac);
     border: 2px solid var(--colour-ink);
     border-radius: var(--radius-pill);
     color: var(--colour-ink);
-    font-size: calc(var(--word-card-font-size, 12px) * 11 / 12);
+    font-size: calc(var(--word-card-unit, 12px) * 11 / 12);
     font-weight: 700;
     line-height: 1.2;
     white-space: nowrap;
@@ -349,10 +423,10 @@
 
   .mark {
     position: absolute;
-    top: calc(var(--word-card-font-size, 12px) * -9 / 12 + 2px);
-    right: calc(var(--word-card-font-size, 12px) * -9 / 12 + 2px);
-    width: calc(var(--word-card-font-size, 12px) * 28 / 12);
-    height: calc(var(--word-card-font-size, 12px) * 28 / 12);
+    top: calc(var(--word-card-unit, 12px) * -9 / 12 + 2px);
+    right: calc(var(--word-card-unit, 12px) * -9 / 12 + 2px);
+    width: calc(var(--word-card-unit, 12px) * 28 / 12);
+    height: calc(var(--word-card-unit, 12px) * 28 / 12);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -371,7 +445,7 @@
   }
 
   .mark svg {
-    width: calc(var(--word-card-font-size, 12px) * 14 / 12);
-    height: calc(var(--word-card-font-size, 12px) * 14 / 12);
+    width: calc(var(--word-card-unit, 12px) * 14 / 12);
+    height: calc(var(--word-card-unit, 12px) * 14 / 12);
   }
 </style>

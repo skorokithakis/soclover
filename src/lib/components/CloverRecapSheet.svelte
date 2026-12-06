@@ -171,9 +171,10 @@
     font-family: var(--font-body);
   }
 
+  /* The column is as wide as the board and its page padding at every window width: on a phone the board fills the screen, and on a desktop it grows with the window. */
   .sheet-column {
     width: 100%;
-    max-width: 390px;
+    max-width: calc(var(--board-size) + 30px);
     /* The page colour comes from the column, so it must fill the sheet even when the content is shorter than the screen. */
     min-height: 100%;
     margin: 0 auto;
@@ -231,12 +232,5 @@
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-  }
-
-  @media (min-width: 1000px) {
-    /* The board grows with the window on a desktop, so the column grows with it and keeps the board between its margins. */
-    .sheet-column {
-      max-width: calc(var(--board-size) + 30px);
-    }
   }
 </style>

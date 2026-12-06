@@ -69,7 +69,7 @@
 
   .screen {
     width: 100%;
-    max-width: 390px;
+    max-width: var(--column-size);
     /* The small viewport height (toolbars shown) rather than 100dvh: on Vivaldi for Android, 100dvh was taller than the visible area, so the main action pinned to the bottom fell below the edge of the screen. The cost is a gap under the action while the browser hides its toolbars. */
     min-height: 100svh;
     margin: 0 auto;
@@ -108,7 +108,7 @@
     .screen.grouped.layout-fixed {
       width: max-content;
       max-width: 100%;
-      grid-template-columns: repeat(2, 390px);
+      grid-template-columns: repeat(2, var(--column-size));
       grid-template-rows: auto auto;
       grid-template-areas:
         "bar bar"

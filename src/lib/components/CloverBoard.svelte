@@ -42,7 +42,7 @@
 <style>
   .board {
     --word-card-size: calc(var(--board-size) * 118 / 360);
-    --word-card-font-size: calc(var(--board-size) * 12 / 360);
+    --word-card-font-size: calc(var(--board-size) * 14 / 360);
     width: var(--board-size);
     height: var(--board-size);
     padding: calc(var(--board-size) * 8 / 360);

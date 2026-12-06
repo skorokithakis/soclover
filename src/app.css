@@ -80,11 +80,13 @@
   --spacing-20: 20px;
   --spacing-24: 24px;
 
-  /* The page frame leaves 15px of padding on each side, so this is the full content width below 390px. */
-  --board-size: min(360px, calc(100vw - 30px));
-  /* A phone pool card is 108/118 of a board card, and explicit cards keep the 12px word size of a phone board. */
+  /* The page frame leaves 15px of padding on each side, so the board fills the width of the screen up to the cap. The cap keeps the board and its words from growing large on a wide portrait screen. */
+  --board-size: min(450px, calc(100vw - 30px));
+  /* The column leaves the same 15px on each side of the board, so it fills the screen wherever the board does. */
+  --column-size: calc(var(--board-size) + 30px);
+  /* A phone pool card is 108/118 of a board card and keeps the 14px word size of a 360px board. The cap follows the board once the board grows past 360px, so a board card that is picked up is shown at the same word size as it had on the board, instead of dropping back to 14px. */
   --pool-card-size: 108px;
-  --word-font-cap: 12px;
+  --word-font-cap: max(14px, calc(var(--board-size) * 14 / 360));
 }
 
 @media (min-width: 1000px) {
@@ -101,7 +103,9 @@
       )
     );
     --pool-card-size: calc(var(--board-size) * 108 / 360);
-    --word-font-cap: calc(var(--board-size) * 12 / 360);
+    --word-font-cap: calc(var(--board-size) * 14 / 360);
+    /* The board grows with the window here, but the column of the screens without a board stays at the width of a phone column. */
+    --column-size: 390px;
   }
 }
 
