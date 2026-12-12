@@ -12,10 +12,15 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
+  import SaveRecoveryNotice from "../components/SaveRecoveryNotice.svelte";
   import TopBar from "../components/TopBar.svelte";
   import WordCard from "../components/WordCard.svelte";
   import { leafAtTop, turnBoardTowardLeaf } from "../boardRotation";
-  import { room, type PlayerRecord } from "../room.svelte";
+  import {
+    retryUnconfirmedSaves,
+    room,
+    type PlayerRecord,
+  } from "../room.svelte";
   import {
     countValidClues,
     isValidClue,
@@ -57,6 +62,10 @@
   // The Turn board button turns the board clockwise to match its icon, so the button brings the leaves to the top in the order top, left, bottom, right. Each leaf saves to its own clue index, so the order of writing does not matter.
   const currentLeaf = $derived(leafAtTop(boardRotation));
   const locked = $derived(localPlayer?.clues_locked ?? false);
+  // Autosave and the lock both write this player's record, so neither runs while that record is unconfirmed. The draft stays local and editable, so nothing typed is lost while a retry settles the record, and the lock sends the whole draft once it has.
+  const localSaveUnconfirmed = $derived(
+    localPlayer !== null && room.isPlayerUnconfirmed(localPlayer.id),
+  );
   // Once the clues are locked, the leaves show what was saved: trimmed, and title-cased in a Greek room. The editable draft keeps the player's typing while unlocked so the input is never rewritten under an IME.
   const savedClues = $derived(cluesFromPlayer(localPlayer?.clues ?? null));
   const validCount = $derived(countValidClues(draftClues));
@@ -76,12 +85,13 @@
       : [],
   );
 
-  // Locking, leaving the round, or a drop below the minimum all remove the target from the candidates while the dialog may still be open.
+  // Locking, leaving the round, a drop below the minimum, or a roster record that has not been confirmed all remove the target from the candidates while the dialog may still be open.
   $effect(() => {
     const target = continuingPlayer;
     if (
       target !== null &&
-      !continueCandidates.some((player) => player.id === target.id)
+      (room.hasUnconfirmedSaves ||
+        !continueCandidates.some((player) => player.id === target.id))
     ) {
       continuingPlayer = null;
     }
@@ -98,6 +108,8 @@
 
   // Every client that sees the finished table advances it. The action writes the same target state from every client, so two phones doing this at once cannot disagree.
   $effect(() => {
+    // The action gives up while a save is queued or unconfirmed, and it reads that state outside the reactive graph. Reading the settle count makes this effect run again after a save settles, which is the moment the gate can open: a read that confirms a lock changes no player here, so nothing else would re-run it.
+    void room.settledSaveCount;
     if (room.game?.phase !== "clues" || roundPlayers.length === 0) {
       return;
     }
@@ -137,6 +149,10 @@
 
   function handleClueInput(leafIndex: number, value: string): void {
     draftClues[leafIndex] = value;
+    // An unconfirmed record must not take another save on top of a state the server may not have. The draft keeps the typing locally, and the lock sends the whole draft once the record is settled.
+    if (localSaveUnconfirmed) {
+      return;
+    }
     // The room module merges pending saves and writes them in order, so each keystroke can hand over the whole draft without a second queue here.
     void saveClues(snapshotClues());
   }
@@ -157,6 +173,10 @@
     }
     // Close first so a second tap cannot fire the action twice, and so the dialog does not wait for the network.
     continuingPlayer = null;
+    // A record can turn unconfirmed between opening the dialog and confirming it, and the roster would then no longer say whether this removal is safe.
+    if (room.hasUnconfirmedSaves) {
+      return;
+    }
     busy = true;
     try {
       await continueWithoutPlayer(player.id);
@@ -268,12 +288,13 @@
       </div>
     </div>
 
+    <!-- Any unconfirmed roster record can change whether one more removal leaves enough players, so the removals wait for a retry. -->
     {#if continueCandidates.length > 0}
       <div class="continue-actions">
         {#each continueCandidates as player (player.id)}
           <Button
             variant="quiet"
-            disabled={busy}
+            disabled={busy || room.hasUnconfirmedSaves}
             onclick={() => (continuingPlayer = player)}
           >
             Continue without {player.name}
@@ -283,6 +304,9 @@
     {/if}
 
     <div class="lock-action">
+      {#if room.hasUnconfirmedSaves}
+        <SaveRecoveryNotice onretry={retryUnconfirmedSaves} />
+      {/if}
       {#if locked}
         <Button variant="primary" disabled>
           Waiting for the other players
@@ -293,7 +317,7 @@
         {/if}
         <Button
           variant="primary"
-          disabled={busy || validCount < 4}
+          disabled={busy || localSaveUnconfirmed || validCount < 4}
           onclick={handleLock}
         >
           Lock my clues ({validCount} of 4)

@@ -45,7 +45,7 @@ type GameUpdate = Partial<
 >;
 
 // The game relation is deliberately missing because the server rejects a player update that submits it.
-type PlayerUpdate = Partial<
+export type PlayerUpdate = Partial<
   Pick<
     PlayerRecord,
     | "name"
@@ -104,11 +104,23 @@ class RoomSession {
   players = $state.raw<PlayerRecord[]>([]);
   playerId = $state<string | null>(null);
   status = $state<RoomStatus>("idle");
+  // A save whose write failed or was refused, and whose follow-up read also failed, leaves the preview ahead of the server with no way to know the stored record. Those records stay listed here until a server record arrives, so the gate below keeps the room from acting on them and the screen can offer a retry.
+  unconfirmedPlayerIds = $state.raw<readonly string[]>([]);
+  // Changes whenever a write queue finishes, including the read after a failed save. The screen's automatic advance reads queue state outside the reactive graph, so it needs a reactive marker to run again once a gate it saw closed has opened.
+  settledSaveCount = $state(0);
 
   get localPlayer(): PlayerRecord | null {
     return (
       this.players.find((candidate) => candidate.id === this.playerId) ?? null
     );
+  }
+
+  get hasUnconfirmedSaves(): boolean {
+    return this.unconfirmedPlayerIds.length > 0;
+  }
+
+  isPlayerUnconfirmed(playerId: string): boolean {
+    return this.unconfirmedPlayerIds.includes(playerId);
   }
 
   // A player who joins while Start game writes the deals has no cards and takes no part in the round. Every phase that plays the round reads this list so that player neither holds a lock nor takes a turn.
@@ -142,7 +154,7 @@ pb.beforeSend = (url, options) => {
 let sessionVersion = 0;
 // A reload reads a snapshot while realtime events keep arriving. This counter lets the reload notice that its snapshot is already stale and read again instead of overwriting the event.
 let realtimeEventVersion = 0;
-// A write response changes the screen without a realtime event. A reload that started before it would otherwise apply the older snapshot over the newer value.
+// A write response changes the screen without a realtime event. A reload that started before it would otherwise apply the older snapshot over the newer value. A save that becomes unconfirmed uses the same guard, because a snapshot that started before that save must not settle it.
 let writeResponseVersion = 0;
 // sessionVersion changes on every reload as well, so a write cannot use it to tell whether its own session still exists. This identity changes only when a session starts or ends.
 let sessionIdentity = 0;
@@ -284,19 +296,28 @@ export async function updateGame(
 export function updatePlayer(
   playerId: string,
   change: PlayerUpdate,
-  options: { expectedGuessState?: GuessState | "" } = {},
+  options: { expectedGuessState?: GuessState | ""; preview?: boolean } = {},
 ): Promise<PlayerRecord | null> {
-  previewPlayerUpdate(playerId, change);
+  // A check ends the clover, so its preview would show the marks, the answer toggle, the score and the next-clover dialog before the server has accepted the check. A refused check would then reveal a result the room does not have, so that write waits for the response instead.
+  if (options.preview !== false) {
+    previewPlayerUpdate(playerId, change);
+  }
   return getPlayerWriteQueue(playerId).enqueue({
     change,
     expectedGuessState: options.expectedGuessState ?? null,
   });
 }
 
-// Phase changes must not overtake the player writes that justify them, or a failed lock or check would already have moved the room on.
+// Phase changes must not overtake the player writes that justify them, or a failed lock or check would already have moved the room on. A record whose save the server never confirmed counts as pending too: its preview may show a lock or a check that the stored record does not have.
 export function hasPendingPlayerWrites(playerId?: string): boolean {
   if (playerId !== undefined) {
-    return isPlayerWritePending(playerWriteQueues.get(playerId));
+    return (
+      isPlayerWritePending(playerWriteQueues.get(playerId)) ||
+      room.isPlayerUnconfirmed(playerId)
+    );
+  }
+  if (room.hasUnconfirmedSaves) {
+    return true;
   }
   for (const queue of playerWriteQueues.values()) {
     if (isPlayerWritePending(queue)) {
@@ -334,12 +355,14 @@ function getPlayerWriteQueue(
   const identity = sessionIdentity;
   const queue = new PlayerWriteQueue<PlayerWrite, PlayerRecord>({
     write: (queued) => writePlayerRecord(playerId, queued),
-    // Both changes were computed from a preview, and the newer preview is the one on screen, so the newer expected state is the one the merged write must send. The bodies still merge field by field, because the merged write carries the newer value of every field either change touched.
+    // A merged write is one save, so the body can carry a check together with moves made after it. The check moved the state on from the attempt it was computed in, and the server still holds that attempt, so the header must name the older change's expected state. The newer move's expected state is the state after the check, which the server has not stored yet, and sending it would make the rule reject the whole save.
     merge: (pending, next) => ({
       change:
         pending === null ? next.change : { ...pending.change, ...next.change },
       expectedGuessState:
-        next.expectedGuessState ?? pending?.expectedGuessState ?? null,
+        pending !== null && pending.change.guess_state !== undefined
+          ? (pending.expectedGuessState ?? next.expectedGuessState ?? null)
+          : (next.expectedGuessState ?? pending?.expectedGuessState ?? null),
     }),
     // The compare-and-set rule refuses a move that was computed before a check ended the try. That is the expected outcome of a stale tap, not a failure to report.
     isRefusal: (queued, error) =>
@@ -360,9 +383,14 @@ function getPlayerWriteQueue(
       ) {
         return;
       }
-      // A failed write leaves the preview ahead of the server. A skipped event means another player changed the record while the queue was busy. Both cases need one read of the stored record.
+      // A failed or refused save leaves the preview ahead of the server and the stored record unknown. A skipped event means another player changed the record while the queue was busy, so the read only refreshes the view. Both cases need one read.
       if (error !== null || skippedEvent) {
-        return refreshPlayerAfterWrites(playerId);
+        return refreshPlayerAfterWrites(playerId, error !== null);
+      }
+    },
+    onSettled: () => {
+      if (identity === sessionIdentity) {
+        room.settledSaveCount++;
       }
     },
   });
@@ -398,6 +426,8 @@ function applyServerPlayer(incoming: PlayerRecord): void {
     return;
   }
 
+  // The record is the server's, so whatever the preview showed for this player is settled now.
+  clearUnconfirmedPlayer(record.id);
   bumpPlayerStateVersion(record.id);
   writeResponseVersion++;
   const isKnownPlayer = room.players.some(
@@ -415,7 +445,18 @@ function applyServerPlayer(incoming: PlayerRecord): void {
   }
 }
 
-async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
+// Reads the stored record so the preview returns to the server state. A save that failed or was refused is unconfirmed from that moment, before the read answers, so the board stops taking edits for the whole reconciliation instead of only when the read fails. The read clears that state when it applies; a read that fails leaves it in place for the screen's Retry.
+async function refreshPlayerAfterWrites(
+  playerId: string,
+  uncertainSave: boolean,
+): Promise<void> {
+  const identity = sessionIdentity;
+  const version = playerStateVersions.get(playerId) ?? 0;
+
+  if (uncertainSave) {
+    markPlayerUnconfirmed(playerId);
+  }
+
   const queue = playerWriteQueues.get(playerId);
   if (queue?.busy === true) {
     // A new local change has taken over the record. Its own drain will read the server again.
@@ -423,8 +464,6 @@ async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
     return;
   }
 
-  const version = playerStateVersions.get(playerId) ?? 0;
-  const identity = sessionIdentity;
   try {
     const game = requireGame();
     const record = await pb
@@ -439,10 +478,7 @@ async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
     }
 
     const currentQueue = playerWriteQueues.get(playerId);
-    if (
-      (playerStateVersions.get(playerId) ?? 0) !== version ||
-      currentQueue?.busy === true
-    ) {
+    if (isStaleRead(playerId, version)) {
       if (currentQueue?.busy === true) {
         currentQueue.markEventSkipped();
       }
@@ -450,9 +486,60 @@ async function refreshPlayerAfterWrites(playerId: string): Promise<void> {
     }
 
     applyServerPlayer(record);
-  } catch {
-    // The write error already reached the caller that could act on it. This background read has no caller, so a later realtime event or reload tries again.
+  } catch (error) {
+    if (!uncertainSave || identity !== sessionIdentity) {
+      // A refresh that nobody is waiting on can fail quietly: the write error already reached its caller, and a later event or reload reads again.
+      return;
+    }
+    // A missing record cannot be confirmed again, so the record stays unconfirmed until a read settles it. The delete event normally removes it first; this reload also covers a delete that no event reached us for, and it ends the session if the whole room is gone. It is awaited rather than fired off, because returning before it finishes would lift the gate while the stored room is still unknown, and a failed reload must leave the record blocked.
+    if (
+      error instanceof ClientResponseError &&
+      error.status === 404 &&
+      !isStaleRead(playerId, version)
+    ) {
+      try {
+        await reloadRoom();
+      } catch {
+        // The room could not be read either. The record stays unconfirmed, so the screen keeps offering Retry.
+      }
+    }
   }
+}
+
+// A read answers for the record as it stood when the read started. A newer local change, a newer server record or a delete has moved past it, so even a missing record says nothing about the current state.
+function isStaleRead(playerId: string, version: number): boolean {
+  return (
+    playerWriteQueues.get(playerId)?.busy === true ||
+    (playerStateVersions.get(playerId) ?? 0) !== version ||
+    !room.players.some((player) => player.id === playerId)
+  );
+}
+
+// A retry reads every unconfirmed record again. It reports whether the records it tried are settled now, so the notice can say that the room could not be reached instead of looking as though the tap did nothing.
+export async function retryUnconfirmedSaves(): Promise<boolean> {
+  const playerIds = [...room.unconfirmedPlayerIds];
+  await Promise.all(
+    playerIds.map((playerId) => refreshPlayerAfterWrites(playerId, true)),
+  );
+  return playerIds.every((playerId) => !room.isPlayerUnconfirmed(playerId));
+}
+
+function markPlayerUnconfirmed(playerId: string): void {
+  if (room.unconfirmedPlayerIds.includes(playerId)) {
+    return;
+  }
+  room.unconfirmedPlayerIds = [...room.unconfirmedPlayerIds, playerId];
+  // Recovery starts here. A room snapshot that started earlier may be older than the state this save was based on, and applying it would replace the board and clear this mark, so the reload guard must make that snapshot read again.
+  writeResponseVersion++;
+}
+
+function clearUnconfirmedPlayer(playerId: string): void {
+  if (!room.unconfirmedPlayerIds.includes(playerId)) {
+    return;
+  }
+  room.unconfirmedPlayerIds = room.unconfirmedPlayerIds.filter(
+    (candidate) => candidate !== playerId,
+  );
 }
 
 function bumpPlayerStateVersion(playerId: string): void {
@@ -488,6 +575,7 @@ async function resetSession(): Promise<void> {
   activeRoomId = null;
   playerWriteQueues.clear();
   playerStateVersions.clear();
+  room.unconfirmedPlayerIds = [];
   room.game = null;
   room.players = [];
   room.playerId = null;
@@ -640,6 +728,10 @@ async function reloadRoom(): Promise<void> {
 
     room.game = gameAfter;
     room.players = mergeServerPlayers(players);
+    // The read is the whole room, so a record it did not return no longer exists and cannot stay unconfirmed.
+    room.unconfirmedPlayerIds = room.unconfirmedPlayerIds.filter((playerId) =>
+      players.some((player) => player.id === playerId),
+    );
     return;
   }
 }
@@ -656,6 +748,8 @@ function mergeServerPlayers(players: PlayerRecord[]): PlayerRecord[] {
       );
     }
 
+    // The read replaces the preview with the server record, which settles any save the server never confirmed.
+    clearUnconfirmedPlayer(serverPlayer.id);
     bumpPlayerStateVersion(serverPlayer.id);
     return serverPlayer;
   });
@@ -667,6 +761,7 @@ function applyPlayerEvent(event: RecordSubscription<PlayerRecord>): void {
   if (event.action === "delete") {
     playerWriteQueues.delete(event.record.id);
     playerStateVersions.delete(event.record.id);
+    clearUnconfirmedPlayer(event.record.id);
     room.players = room.players.filter(
       (candidate) => candidate.id !== event.record.id,
     );

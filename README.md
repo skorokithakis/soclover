@@ -46,7 +46,7 @@ The collections are named `soclover_games` and `soclover_players`. The schema do
 
 **Warning: the default setting of the import screen deletes the collections of other apps.** In PocketBase v0.40 the switch "Merge with the existing collections" is off by default. With the switch off, PocketBase deletes every collection that is not in the file, with all its records.
 
-Deploy the frontend before you import this schema. An older page sends no expected phase and index, so the update rule rejects every phase change until that page reloads. It sends no expected guess state either, so the rule rejects its card moves, holds and turns until it reloads.
+Deploy the frontend before you import this schema. An older page sends no expected phase and index, so the update rule rejects every phase change until that page reloads. It sends no expected guess state either, so the rule rejects its card moves, holds, turns and checks until it reloads. A rejected check saves nothing, so the room keeps the board and score it already had.
 
 1. Make a backup first, in Settings > Backups.
 2. Go to Settings > Import collections and load `pocketbase/collections.json`.

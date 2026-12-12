@@ -106,6 +106,11 @@ export async function continueWithoutPlayer(playerId: string): Promise<void> {
     return;
   }
 
+  // A record that the server has not confirmed makes the roster uncertain: the preview may already count someone out whom the server still has, so a second removal could leave too few players.
+  if (room.hasUnconfirmedSaves) {
+    return;
+  }
+
   const player = room.roundPlayers.find(
     (candidate) => candidate.id === playerId,
   );
@@ -228,11 +233,12 @@ export async function checkGuess(): Promise<void> {
   const nextState = failedFirstCheck ? "second" : "done";
   const score = scoreCheck(guess, attempt);
 
-  await updatePlayer(player.id, {
-    guess: nextGuess,
-    guess_state: nextState,
-    score,
-  });
+  // The check names the attempt it was computed in, so the update rule rejects it once the stored record no longer shows that attempt: another check moves it on, and a deal or a removal resets it. Without it, a late first check could overwrite the stored second attempt and its score. The result is not previewed, so the marks, the score and the next-clover dialog appear only once the server accepts the check, and a refused check cannot reveal a result the room does not have.
+  await updatePlayer(
+    player.id,
+    { guess: nextGuess, guess_state: nextState, score },
+    { expectedGuessState: player.guess_state, preview: false },
+  );
 }
 
 // Each press names the clover it moves on from, so two presses cannot skip a clover and a late press cannot move the room back: the update rule rejects any write whose expected phase and index the room has already left.

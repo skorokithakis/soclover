@@ -20,12 +20,13 @@
   import DoneCloverBoard from "../components/DoneCloverBoard.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
+  import SaveRecoveryNotice from "../components/SaveRecoveryNotice.svelte";
   import TopBar from "../components/TopBar.svelte";
   import WordCard, {
     type CardEdge,
     type CardWords,
   } from "../components/WordCard.svelte";
-  import { room, type GuessState } from "../room.svelte";
+  import { retryUnconfirmedSaves, room, type GuessState } from "../room.svelte";
   import {
     FIRST_CHECK_SCORE,
     SLOT_COUNT,
@@ -111,6 +112,10 @@
   const lastClover = $derived(authorIndex >= roundPlayers.length - 1);
   const correctCount = $derived(fixedSlots.length);
   const resultPoints = $derived(author?.score ?? 0);
+  // A check or a move writes this clover's record, so while the server has not confirmed that record the board is read-only and the main button must not act on the preview.
+  const saveUnconfirmed = $derived(
+    author !== null && room.isPlayerUnconfirmed(author.id),
+  );
 
   const statusLine = $derived.by(() => {
     if (author === null) {
@@ -230,10 +235,12 @@
     return drag !== null && drag.moved && drag.cardIndex === cardIndex;
   }
 
-  // The gesture belongs to one clover and one attempt. A change to either makes its card index and its drop target meaningless, so the gesture ends without a write. A player who leaves the round mid-gesture, for example through a late "Continue without player", also loses the right to write.
+  // The gesture belongs to one clover and one attempt. A change to either makes its card index and its drop target meaningless, so the gesture ends without a write. A player who leaves the round mid-gesture, for example through a late "Continue without player", also loses the right to write. So does everyone once the board's save is unconfirmed: a drop would write the uncertain placement back as if it were the team's move. A check is settled without a preview, so the board must also stay still while one is on the wire.
   function gestureIsStale(gesture: DragState): boolean {
     return (
       !canAct ||
+      busy ||
+      saveUnconfirmed ||
       gesture.authorId !== (author?.id ?? "") ||
       gesture.attempt !== guessState
     );
@@ -246,6 +253,8 @@
     if (
       cardIndex === null ||
       !canAct ||
+      busy ||
+      saveUnconfirmed ||
       done ||
       fixedSlots.includes(slotIndex)
     ) {
@@ -257,7 +266,7 @@
   function poolPointerHandler(
     cardIndex: CardIndex,
   ): ((event: PointerEvent) => void) | undefined {
-    if (!canAct || done) {
+    if (!canAct || busy || saveUnconfirmed || done) {
       return undefined;
     }
     return (event) => beginPress(cardIndex, null, event);
@@ -507,7 +516,9 @@
                       ? undefined
                       : (holderFor(cardIndex) ?? undefined)}
                     dragging={cardIndex !== null && isDragging(cardIndex)}
-                    dropTarget={canAct && !fixedSlots.includes(slotIndex)}
+                    dropTarget={canAct &&
+                      !saveUnconfirmed &&
+                      !fixedSlots.includes(slotIndex)}
                     onpointerdown={slotPointerHandler(slotIndex, cardIndex)}
                   />
                 {/key}
@@ -553,6 +564,10 @@
   {/snippet}
 
   {#snippet rest()}
+    {#if room.hasUnconfirmedSaves}
+      <SaveRecoveryNotice onretry={retryUnconfirmedSaves} />
+    {/if}
+
     {#if !done && !canAct && !authorIsLocal}
       <p class="watch-hint">
         You are not in this round. You can watch, but you cannot move the cards.
@@ -590,7 +605,7 @@
     {#if !done}
       <div class="pool-section">
         <!-- No "Cards" header: the cards are plain to see, and phone height is too short to spend a line on it. -->
-        {#if canAct}
+        {#if canAct && !busy && !saveUnconfirmed}
           <div class="pool-hint">{poolHint}</div>
         {/if}
         <div class="pool" data-drop-pool>
@@ -641,7 +656,9 @@
       <div class="main-action">
         <Button
           variant="primary"
-          disabled={busy || (!done && filledCount < SLOT_COUNT)}
+          disabled={busy ||
+            saveUnconfirmed ||
+            (!done && filledCount < SLOT_COUNT)}
           onclick={handleMainAction}
         >
           {mainLabel}

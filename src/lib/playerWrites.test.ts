@@ -220,4 +220,80 @@ describe("PlayerWriteQueue", () => {
 
     await expect(queue.enqueue({ value: 1 })).rejects.toThrow("refused");
   });
+
+  it("reports settled only after the read that follows a failed write", async () => {
+    const refresh = deferred<void>();
+    let queue!: PlayerWriteQueue<Change, { value: number }>;
+    const refreshingWhenSettled: boolean[] = [];
+    queue = new PlayerWriteQueue<Change, { value: number }>({
+      write: () => Promise.reject(new Error("offline")),
+      apply: vi.fn(),
+      onDrain: () => refresh.promise,
+      onSettled: () => refreshingWhenSettled.push(queue.refreshing),
+    });
+
+    await expect(queue.enqueue({ value: 1 })).rejects.toThrow("offline");
+    await settle();
+
+    expect(queue.refreshing).toBe(true);
+    expect(refreshingWhenSettled).toEqual([]);
+
+    refresh.resolve(undefined);
+    await settle();
+
+    expect(refreshingWhenSettled).toEqual([false]);
+    expect(queue.refreshing).toBe(false);
+  });
+
+  it("reports settled after a write that needs no read", async () => {
+    const onSettled = vi.fn();
+    const queue = new PlayerWriteQueue<Change, { value: number }>({
+      write: () => Promise.resolve({ value: 1 }),
+      apply: vi.fn(),
+      onDrain: vi.fn(),
+      onSettled,
+    });
+
+    await expect(queue.enqueue({ value: 1 })).resolves.toEqual({ value: 1 });
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let an older drain read settle a newer one", async () => {
+    const firstRefresh = deferred<void>();
+    const secondRefresh = deferred<void>();
+    let drainCount = 0;
+    const onSettled = vi.fn();
+    const queue = new PlayerWriteQueue<Change, { value: number }>({
+      write: () => Promise.reject(new Error("offline")),
+      apply: vi.fn(),
+      onDrain: () => {
+        drainCount++;
+        return drainCount === 1 ? firstRefresh.promise : secondRefresh.promise;
+      },
+      onSettled,
+    });
+
+    await expect(queue.enqueue({ value: 1 })).rejects.toThrow("offline");
+    await settle();
+    expect(queue.refreshing).toBe(true);
+
+    // A second write starts while the first read is still on the wire, and starts its own read after it fails.
+    await expect(queue.enqueue({ value: 2 })).rejects.toThrow("offline");
+    await settle();
+    expect(drainCount).toBe(2);
+    expect(queue.refreshing).toBe(true);
+
+    firstRefresh.resolve(undefined);
+    await settle();
+
+    expect(queue.refreshing).toBe(true);
+    expect(onSettled).not.toHaveBeenCalled();
+
+    secondRefresh.resolve(undefined);
+    await settle();
+
+    expect(queue.refreshing).toBe(false);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
 });

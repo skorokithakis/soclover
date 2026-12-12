@@ -5,12 +5,14 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PageFrame from "../components/PageFrame.svelte";
   import PlayerAvatar from "../components/PlayerAvatar.svelte";
+  import SaveRecoveryNotice from "../components/SaveRecoveryNotice.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { buildInviteLink } from "../inviteLink";
   import { transmit } from "../sound";
   import {
     PLAYER_LIMIT,
     removePlayer,
+    retryUnconfirmedSaves,
     room,
     type PlayerRecord,
   } from "../room.svelte";
@@ -161,11 +163,15 @@
 
     <div class="spacer"></div>
 
+    {#if room.hasUnconfirmedSaves}
+      <SaveRecoveryNotice onretry={retryUnconfirmedSaves} />
+    {/if}
+
     {#if room.isHost}
       <div class="start-game">
         <Button
           variant="primary"
-          disabled={busy || !canStart}
+          disabled={busy || !canStart || room.hasUnconfirmedSaves}
           onclick={handleStart}
         >
           Start game

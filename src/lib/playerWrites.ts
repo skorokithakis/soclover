@@ -14,6 +14,10 @@ interface PlayerWriteQueueOptions<Change, Record> {
     skippedEvent: boolean;
     error: unknown | null;
   }) => void | Promise<void>;
+  /**
+   * Runs once the queue has nothing left to do, including the read that onDrain may start. A caller that gates an action on queue state reads that state outside the reactive graph, so it needs a signal to check the gate again.
+   */
+  onSettled?: () => void;
 }
 
 interface Waiter<Record> {
@@ -125,10 +129,22 @@ export class PlayerWriteQueue<Change extends object, Record> {
     error: unknown | null;
   }): void {
     const refresh = this.options.onDrain(result);
-    if (refresh !== undefined) {
-      this.drainRefresh = refresh.finally(() => {
-        this.drainRefresh = null;
-      });
+    if (refresh === undefined) {
+      // A read that an earlier drain started can still be on the wire. That read owns the settling, so this drain must not report the queue settled before it finishes.
+      if (this.drainRefresh === null) {
+        this.options.onSettled?.();
+      }
+      return;
     }
+    // A newer drain can start while an older read is still on the wire, so its promise replaces the older one in this slot. The older read must not clear the slot or report the queue settled when it finishes, or it would lift a gate that the newer read is still holding.
+    let settled: Promise<void>;
+    settled = refresh.finally(() => {
+      if (this.drainRefresh !== settled) {
+        return;
+      }
+      this.drainRefresh = null;
+      this.options.onSettled?.();
+    });
+    this.drainRefresh = settled;
   }
 }

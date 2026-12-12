@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     game: null as unknown,
     players: [] as unknown[],
     playerId: null as string | null,
+    hasUnconfirmedSaves: false,
     get roundPlayers(): unknown[] {
       return this.players.filter(
         (player) => (player as { cards: unknown }).cards !== null,
@@ -95,6 +96,7 @@ function createGuess(
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.room.game = game;
+  mocks.room.hasUnconfirmedSaves = false;
   mocks.room.players = [
     createPlayer("aaaaaaaaaaaaaaa"),
     createPlayer("bbbbbbbbbbbbbbb"),
@@ -234,6 +236,14 @@ describe("continueWithoutPlayer", () => {
     });
   });
 
+  it("does nothing while a roster record is unconfirmed", async () => {
+    mocks.room.hasUnconfirmedSaves = true;
+
+    await continueWithoutPlayer("bbbbbbbbbbbbbbb");
+
+    expect(mocks.updatePlayer).not.toHaveBeenCalled();
+  });
+
   it("does nothing when the change would leave fewer than the minimum players", async () => {
     mocks.room.players = [
       createPlayer("aaaaaaaaaaaaaaa", true),
@@ -283,11 +293,15 @@ describe("checkGuess", () => {
 
     await checkGuess();
 
-    expect(mocks.updatePlayer).toHaveBeenCalledWith(author.id, {
-      guess: { ...author.guess, holders: [null, null, null, null, null] },
-      guess_state: "done",
-      score: 6,
-    });
+    expect(mocks.updatePlayer).toHaveBeenCalledWith(
+      author.id,
+      {
+        guess: { ...author.guess, holders: [null, null, null, null, null] },
+        guess_state: "done",
+        score: 6,
+      },
+      { expectedGuessState: "first", preview: false },
+    );
   });
 
   it("fixes the correct slots and starts a second try after a failed first check", async () => {
@@ -319,11 +333,15 @@ describe("checkGuess", () => {
 
     await checkGuess();
 
-    expect(mocks.updatePlayer).toHaveBeenCalledWith(author.id, {
-      guess: author.guess,
-      guess_state: "done",
-      score: 2,
-    });
+    expect(mocks.updatePlayer).toHaveBeenCalledWith(
+      author.id,
+      {
+        guess: author.guess,
+        guess_state: "done",
+        score: 2,
+      },
+      { expectedGuessState: "second", preview: false },
+    );
   });
 });
 
