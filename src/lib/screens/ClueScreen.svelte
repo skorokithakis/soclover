@@ -303,10 +303,11 @@
       </div>
     {/if}
 
+    {#if room.hasUnconfirmedSaves}
+      <SaveRecoveryNotice onretry={retryUnconfirmedSaves} />
+    {/if}
+
     <div class="lock-action">
-      {#if room.hasUnconfirmedSaves}
-        <SaveRecoveryNotice onretry={retryUnconfirmedSaves} />
-      {/if}
       {#if locked}
         <Button variant="primary" disabled>
           Waiting for the other players
@@ -412,6 +413,13 @@
   .lock-action {
     display: grid;
     gap: var(--spacing-8);
+    /* The lock is the last thing on the screen, so a sticky bottom keeps it in view on a short phone without changing the reading order. The recovery notice stays in the flow above it, where scrolling can bring it clear of the pinned action. The full-bleed page colour hides the content and card shadows that scroll underneath, so no edge shows beside the bar. */
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin-inline: -15px;
+    padding: var(--spacing-8) 15px var(--spacing-12);
+    background: var(--colour-page);
   }
 
   .clue-hint {
@@ -421,5 +429,15 @@
     font-size: 14px;
     font-weight: 600;
     line-height: 1.3;
+  }
+
+  @media (min-width: 1000px) {
+    /* The desktop column is already tall enough for the lock, and its fixed right column keeps the action in place without pinning it over the page. */
+    .lock-action {
+      position: static;
+      margin-inline: 0;
+      padding: 0;
+      background: none;
+    }
   }
 </style>

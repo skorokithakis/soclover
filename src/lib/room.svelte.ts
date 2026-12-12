@@ -2,7 +2,6 @@
 import PocketBase, {
   ClientResponseError,
   type RecordSubscription,
-  type UnsubscribeFunc,
 } from "pocketbase";
 import { pocketBaseUrl } from "./config";
 import { PlayerWriteQueue } from "./playerWrites";
@@ -69,7 +68,12 @@ interface PlayerWrite {
 export const PLAYER_LIMIT = 16;
 
 type RoomFailure =
-  "unknown-code" | "room-full" | "name-exists" | "rate-limited" | "name-taken";
+  | "unknown-code"
+  | "room-full"
+  | "name-exists"
+  | "rate-limited"
+  | "name-taken"
+  | "connection";
 
 const FAILURE_MESSAGES: Record<RoomFailure, string> = {
   "unknown-code": "No room has that code.",
@@ -78,6 +82,8 @@ const FAILURE_MESSAGES: Record<RoomFailure, string> = {
   "name-exists": "That name is already in this room.",
   "rate-limited": "Too many attempts. Wait a minute and try again.",
   "name-taken": "That name was just taken. Try again.",
+  connection:
+    "Could not reach the server. Check your connection and try again.",
 };
 
 export class RoomError extends Error {
@@ -158,9 +164,8 @@ let realtimeEventVersion = 0;
 let writeResponseVersion = 0;
 // sessionVersion changes on every reload as well, so a write cannot use it to tell whether its own session still exists. This identity changes only when a session starts or ends.
 let sessionIdentity = 0;
-let unsubscribeConnect: UnsubscribeFunc | null = null;
-let unsubscribeGame: UnsubscribeFunc | null = null;
-let unsubscribePlayers: UnsubscribeFunc | null = null;
+// True while startSync's awaited snapshot is in flight. A reconnect or visibility change during that window must make the snapshot read again instead of starting a second, unawaited read that would supersede it.
+let initialSyncPending = false;
 
 // One ordered write queue per player record. The local preview is already on screen, so a queue keeps this client's absolute writes from overtaking each other.
 const playerWriteQueues = new Map<
@@ -179,14 +184,18 @@ export async function createRoom(
   saveName(trimmedName);
   await resetSession();
 
-  const game = await pb.collection<GameRecord>("soclover_games").create({
-    language,
-    phase: "lobby",
-    current_index: 0,
-  });
-  const player = await createPlayerRecord(game.id, trimmedName);
+  try {
+    const game = await pb.collection<GameRecord>("soclover_games").create({
+      language,
+      phase: "lobby",
+      current_index: 0,
+    });
+    const player = await createPlayerRecord(game.id, trimmedName);
 
-  await activate(game, [player], player.id);
+    await activate(game, [player], player.id);
+  } catch (error) {
+    throw translateConnectionError(error);
+  }
 }
 
 // A name that matches an existing player may belong to somebody else, so a first attempt fails with "name-exists" and only a second call with joinExisting takes over that record. Restoring a stored player id never comes through here, because that path already knows which record it owns on this device.
@@ -202,34 +211,41 @@ export async function joinRoom(
 
   let game: GameRecord;
   try {
-    game = await pb
-      .collection<GameRecord>("soclover_games")
-      .getFirstListItem(pb.filter("code = {:code}", { code: normalizedCode }), {
-        headers: { "X-Room-Code": normalizedCode },
-      });
+    try {
+      game = await pb
+        .collection<GameRecord>("soclover_games")
+        .getFirstListItem(
+          pb.filter("code = {:code}", { code: normalizedCode }),
+          {
+            headers: { "X-Room-Code": normalizedCode },
+          },
+        );
+    } catch (error) {
+      throw translateError(error, { notFound: "unknown-code" });
+    }
+
+    const players = await listPlayers(game.id);
+    let player = players.find((candidate) => candidate.name === trimmedName);
+
+    if (player !== undefined) {
+      if (options.joinExisting !== true) {
+        throw new RoomError("name-exists");
+      }
+    } else {
+      // Watchers count toward the limit, so a room that already holds PLAYER_LIMIT records turns away every new name even mid-game.
+      if (players.length >= PLAYER_LIMIT) {
+        throw new RoomError("room-full");
+      }
+      // A name may join after the deal. The new record has no cards, and roundPlayers leaves it out of the round until Start game deals again after Play again.
+      player = await createPlayerRecord(game.id, trimmedName);
+      players.push(player);
+      sortPlayersInPlace(players);
+    }
+
+    await activate(game, players, player.id);
   } catch (error) {
-    throw translateError(error, { notFound: "unknown-code" });
+    throw translateConnectionError(error);
   }
-
-  const players = await listPlayers(game.id);
-  let player = players.find((candidate) => candidate.name === trimmedName);
-
-  if (player !== undefined) {
-    if (options.joinExisting !== true) {
-      throw new RoomError("name-exists");
-    }
-  } else {
-    // Watchers count toward the limit, so a room that already holds PLAYER_LIMIT records turns away every new name even mid-game.
-    if (players.length >= PLAYER_LIMIT) {
-      throw new RoomError("room-full");
-    }
-    // A name may join after the deal. The new record has no cards, and roundPlayers leaves it out of the round until Start game deals again after Play again.
-    player = await createPlayerRecord(game.id, trimmedName);
-    players.push(player);
-    sortPlayersInPlace(players);
-  }
-
-  await activate(game, players, player.id);
 }
 
 export async function leaveRoom(): Promise<void> {
@@ -558,20 +574,34 @@ async function activate(
   players: PlayerRecord[],
   playerId: string,
 ): Promise<void> {
-  sessionIdentity++;
+  const identity = ++sessionIdentity;
   activeRoomId = game.id;
   room.game = game;
   room.players = sortPlayers(players);
   room.playerId = playerId;
-  room.status = "ready";
   storeRoom(game.id, playerId);
-  await startSync();
+
+  try {
+    await startSync();
+  } catch (error) {
+    // A failed first sync would otherwise leave a half-joined room on the Join screen and in storage. The screen keeps its fields while the room state goes back to idle, so the failure is shown and a retry starts clean.
+    await resetSession();
+    throw error;
+  }
+
+  // A reload during the first sync can end the session, for example when the cleanup job removed the room, so only a session that still belongs to this activation becomes ready.
+  if (identity !== sessionIdentity) {
+    return;
+  }
+
+  room.status = "ready";
 }
 
 async function resetSession(): Promise<void> {
   sessionVersion++;
   sessionIdentity++;
-  await stopSync();
+  // Start the teardown before clearing the room, so a failed unsubscribe cannot leave a room on screen after its session has ended.
+  const stopped = stopSync();
   activeRoomId = null;
   playerWriteQueues.clear();
   playerStateVersions.clear();
@@ -581,6 +611,7 @@ async function resetSession(): Promise<void> {
   room.playerId = null;
   room.status = "idle";
   clearStoredRoom();
+  await stopped;
 }
 
 async function createPlayerRecord(
@@ -623,48 +654,62 @@ function withGuessDefaults(player: PlayerRecord): PlayerRecord {
 }
 
 async function startSync(): Promise<void> {
-  await stopSync();
-  const game = requireGame();
+  // Cover the whole setup, including the teardown before the new subscriptions, so a visibility change cannot start a read that races the one this function awaits.
+  initialSyncPending = true;
+  try {
+    await stopSync();
+    const identity = sessionIdentity;
+    const game = requireGame();
 
-  unsubscribeConnect = await pb.realtime.subscribe("PB_CONNECT", () => {
-    // PocketBase does not replay missed events, so every connect and reconnect needs a full read.
-    void reloadRoom();
-  });
-
-  unsubscribeGame = await pb.collection<GameRecord>("soclover_games").subscribe(
-    game.id,
-    (event) => {
-      realtimeEventVersion++;
-      if (event.action !== "delete") {
-        room.game = event.record;
+    // The first PB_CONNECT belongs to the connection that the awaited read below snapshots. A reconnect while that read is pending must make it read again, not start a second, unawaited read that would supersede the awaited one.
+    await pb.realtime.subscribe("PB_CONNECT", () => {
+      if (initialSyncPending) {
+        realtimeEventVersion++;
+        return;
       }
-    },
-    { headers: { x_room_id: game.id } },
-  );
+      void reloadRoom();
+    });
 
-  unsubscribePlayers = await pb
-    .collection<PlayerRecord>("soclover_players")
-    .subscribe("*", applyPlayerEvent, { headers: { x_room_id: game.id } });
+    await pb.collection<GameRecord>("soclover_games").subscribe(
+      game.id,
+      (event) => {
+        realtimeEventVersion++;
+        if (event.action !== "delete") {
+          room.game = event.record;
+        }
+      },
+      { headers: { x_room_id: game.id } },
+    );
 
-  // A change can land after the join read but before the subscriptions are active, and PocketBase does not replay missed events. One read after every subscription closes that gap.
-  await reloadRoom();
+    await pb
+      .collection<PlayerRecord>("soclover_players")
+      .subscribe("*", applyPlayerEvent, { headers: { x_room_id: game.id } });
+
+    // While the SDK is in reconnect backoff, subscribe resolves without establishing a connection. A resolved subscribe is therefore not proof of a live room, so the retry must fail here rather than show a ready room.
+    if (!pb.realtime.isConnected) {
+      throw new RoomError("connection");
+    }
+
+    // A change can land after the join read but before the subscriptions are active, and PocketBase does not replay missed events. One read after every subscription closes that gap.
+    await reloadRoom();
+
+    // reloadRoom ends the session when the game or the local player is gone. That is a deliberate end, not a connection failure, so leave it to the caller.
+    if (identity !== sessionIdentity) {
+      return;
+    }
+
+    // The connection can drop while the snapshot is read. The room must not become ready on a client that is no longer connected.
+    if (!pb.realtime.isConnected) {
+      throw new RoomError("connection");
+    }
+  } finally {
+    initialSyncPending = false;
+  }
 }
 
+// One call clears every listener, including one left behind by a subscribe that rejected after registering it, so no handles need storing.
 async function stopSync(): Promise<void> {
-  const unsubscribers = [
-    unsubscribeConnect,
-    unsubscribeGame,
-    unsubscribePlayers,
-  ];
-  unsubscribeConnect = null;
-  unsubscribeGame = null;
-  unsubscribePlayers = null;
-
-  for (const unsubscribe of unsubscribers) {
-    if (unsubscribe !== null) {
-      await unsubscribe();
-    }
-  }
+  await pb.realtime.unsubscribe();
 }
 
 // A 404 means the cleanup job removed the game, and that is a normal end of the room rather than a failure, so the read reports the absence instead of throwing.
@@ -864,6 +909,18 @@ function translateError(
   throw error;
 }
 
+// PocketBase wraps a failed fetch as status 0. An abort (a newer request cancelled this one) also has status 0 but is not a connection failure, so it stays with the caller.
+function translateConnectionError(error: unknown): never {
+  if (
+    error instanceof ClientResponseError &&
+    error.status === 0 &&
+    !error.isAbort
+  ) {
+    throw new RoomError("connection");
+  }
+  throw error;
+}
+
 function isUniqueNameError(error: ClientResponseError): boolean {
   const fieldError = error.response?.data?.name;
   return (
@@ -915,13 +972,20 @@ function clearStoredRoom(): void {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && activeRoomId !== null) {
     // A phone that wakes from sleep can hold a dead Server-Sent Events connection for some time before the browser reports the error, so a page that becomes visible reads the full state instead of waiting for the socket to fail.
+    if (initialSyncPending) {
+      realtimeEventVersion++;
+      return;
+    }
     void reloadRoom();
   }
 });
 
 void restoreStoredRoom().catch((error: unknown) => {
-  // The automatic restore has no caller that could show an error. A PocketBase failure (the server is unreachable, for example) falls back to the Join screen, and the stored room stays so the next load tries again.
-  if (!(error instanceof ClientResponseError)) {
+  // The automatic restore has no caller that could show an error. A connection failure (the server is unreachable, for example) falls back to the Join screen, and the stored room stays so the next load tries again.
+  if (
+    !(error instanceof ClientResponseError) &&
+    !(error instanceof RoomError && error.failure === "connection")
+  ) {
     throw error;
   }
   room.status = "idle";

@@ -84,8 +84,12 @@
   --board-size: min(450px, calc(100vw - 30px));
   /* The column leaves the same 15px on each side of the board, so it fills the screen wherever the board does. */
   --column-size: calc(var(--board-size) + 30px);
-  /* A phone pool card is 108/118 of a board card and keeps the 14px word size of a 360px board. The cap follows the board once the board grows past 360px, so a board card that is picked up is shown at the same word size as it had on the board, instead of dropping back to 14px. */
-  --pool-card-size: 108px;
+  /*
+    A phone pool card is 108/118 of a board card and keeps the 14px word size of a 360px board. The cap follows the board once the board grows past 360px, so a board card that is picked up is shown at the same word size as it had on the board, instead of dropping back to 14px.
+    Three cards per row keep the five-card pool to two rows on a phone, but three 108px cards and two 12px gaps are 3px wider than the content area at 375px. The gap closes first, down to 6px, and only a phone narrower than about 370px shrinks the cards. The 33px is the page padding on both sides, the pool's 2px left padding and 1px of slack so rounding cannot push the third card onto its own row.
+  */
+  --pool-gap: clamp(6px, calc((100vw - 33px - 324px) / 2), 12px);
+  --pool-card-size: min(108px, calc((100vw - 33px - 2 * var(--pool-gap)) / 3));
   --word-font-cap: max(14px, calc(var(--board-size) * 14 / 360));
 }
 
@@ -103,6 +107,7 @@
       )
     );
     --pool-card-size: calc(var(--board-size) * 108 / 360);
+    --pool-gap: var(--spacing-12);
     --word-font-cap: calc(var(--board-size) * 14 / 360);
     /* The board grows with the window here, but the column of the screens without a board stays at the width of a phone column. */
     --column-size: 390px;

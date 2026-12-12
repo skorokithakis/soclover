@@ -10,11 +10,13 @@ import type { Guess } from "./rules";
 const mocks = vi.hoisted(() => {
   class ClientResponseError extends Error {
     status: number;
+    isAbort: boolean;
     response: { data: Record<string, unknown> } = { data: {} };
 
-    constructor(status: number, message = "request failed") {
+    constructor(status: number, message = "request failed", isAbort = false) {
       super(message);
       this.status = status;
+      this.isAbort = isAbort;
     }
   }
 
@@ -27,6 +29,7 @@ const mocks = vi.hoisted(() => {
   interface Subscription {
     topic: string;
     callback: (event: unknown) => void;
+    client: FakePocketBase;
   }
 
   const fake = {
@@ -40,6 +43,12 @@ const mocks = vi.hoisted(() => {
     updateHandler: null as UpdateHandler | null,
     readHandler: null as ((id: string) => Promise<unknown>) | null,
     gameHandler: null as ((id: string) => Promise<unknown>) | null,
+    createGameHandler: null as
+      ((body: Record<string, unknown>) => Promise<unknown>) | null,
+    lookupGameHandler: null as ((filter: string) => Promise<unknown>) | null,
+    subscribeFailure: null as { topic: string; error: unknown } | null,
+    onClientConnected: null as ((client: FakePocketBase) => void) | null,
+    clients: [] as FakePocketBase[],
     subscriptions: [] as Subscription[],
     gameReads: 0,
     reset(): void {
@@ -49,8 +58,70 @@ const mocks = vi.hoisted(() => {
       this.updateHandler = null;
       this.readHandler = null;
       this.gameHandler = null;
+      this.createGameHandler = null;
+      this.lookupGameHandler = null;
+      this.subscribeFailure = null;
+      this.onClientConnected = null;
+      this.clients = [];
       this.subscriptions = [];
       this.gameReads = 0;
+    },
+    interrupt(client: FakePocketBase): void {
+      // Mirror the installed client after a dropped connection: the reconnect timer is pending and a subscribe resolves before a new connection is made.
+      client.realtime.clientId = "";
+      client.realtime.isConnected = false;
+      client.realtime.reconnectAttempts = 1;
+      client.realtime.reconnectTimer = true;
+    },
+    reconnect(client: FakePocketBase): void {
+      // Mirror the installed client when its backoff timer finally connects.
+      client.realtime.clientId = `client-${this.clients.length}`;
+      client.realtime.isConnected = true;
+      client.realtime.reconnectAttempts = 0;
+      client.realtime.reconnectTimer = false;
+    },
+    async createGame(body: Record<string, unknown>): Promise<unknown> {
+      if (this.createGameHandler !== null) {
+        return this.createGameHandler(body);
+      }
+      const created = {
+        id: "game00000000002",
+        code: "FGHIJ",
+        language: "en",
+        phase: "lobby",
+        current_index: 0,
+        created: "2026-11-29 00:00:00.000Z",
+        updated: "2026-11-29 00:00:00.000Z",
+        ...body,
+      };
+      this.game = created;
+      return created;
+    },
+    async lookupGame(filter: string): Promise<unknown> {
+      if (this.lookupGameHandler !== null) {
+        return this.lookupGameHandler(filter);
+      }
+      if (this.game === null) {
+        throw new ClientResponseError(404);
+      }
+      return this.game;
+    },
+    async createPlayer(body: Record<string, unknown>): Promise<unknown> {
+      const player = {
+        id: "ccccccccccccccc",
+        game: body.game,
+        name: body.name,
+        cards: null,
+        clues: null,
+        guess: null,
+        clues_locked: false,
+        guess_state: "",
+        score: 0,
+        created: "2026-11-29 00:00:00.000Z",
+        updated: "2026-11-29 00:00:00.000Z",
+      };
+      this.players.set(player.id, player);
+      return player;
     },
     async getGame(id: string): Promise<unknown> {
       this.gameReads++;
@@ -98,21 +169,82 @@ const mocks = vi.hoisted(() => {
   class FakePocketBase {
     beforeSend: unknown;
 
+    realtime = {
+      clientId: "",
+      isConnected: false,
+      reconnectAttempts: 0,
+      reconnectTimer: false,
+      subscribe: (
+        topic: string,
+        callback: (event: unknown) => void,
+      ): Promise<() => Promise<void>> =>
+        this.subscribeRealtime(topic, callback),
+      unsubscribe: async (): Promise<void> => {
+        fake.subscriptions = fake.subscriptions.filter(
+          (subscription) => subscription.client !== this,
+        );
+        if (this.realtime.clientId !== "") {
+          this.realtime.clientId = "";
+          this.realtime.isConnected = false;
+          this.realtime.reconnectAttempts = 0;
+          this.realtime.reconnectTimer = false;
+        }
+      },
+    };
+
+    constructor() {
+      fake.clients.push(this);
+    }
+
+    // The real client keeps its reconnect backoff per client and resolves a subscribe without connecting while that backoff is pending. A fresh client starts at zero.
+    async subscribeRealtime(
+      topic: string,
+      callback: (event: unknown) => void,
+    ): Promise<() => Promise<void>> {
+      const subscription: Subscription = { topic, callback, client: this };
+      fake.subscriptions.push(subscription);
+      if (fake.subscribeFailure?.topic === topic) {
+        throw fake.subscribeFailure.error;
+      }
+      if (this.realtime.reconnectAttempts > 0) {
+        return async () => {
+          fake.subscriptions = fake.subscriptions.filter(
+            (candidate) => candidate !== subscription,
+          );
+        };
+      }
+      if (topic === "PB_CONNECT") {
+        this.realtime.clientId = `client-${fake.clients.length}`;
+        this.realtime.isConnected = true;
+        this.realtime.reconnectAttempts = 0;
+        this.realtime.reconnectTimer = false;
+        callback({});
+        fake.onClientConnected?.(this);
+      }
+      return async () => {
+        fake.subscriptions = fake.subscriptions.filter(
+          (candidate) => candidate !== subscription,
+        );
+      };
+    }
+
+    filter(expression: string): string {
+      return expression;
+    }
+
     collection(name: string): unknown {
       if (name === "soclover_games") {
         return {
           getOne: (id: string) => fake.getGame(id),
-          subscribe: async (
-            topic: string,
-            callback: (event: unknown) => void,
-          ) => {
-            fake.subscriptions.push({ topic, callback });
-            return async () => {};
-          },
+          create: (body: Record<string, unknown>) => fake.createGame(body),
+          getFirstListItem: (filter: string) => fake.lookupGame(filter),
+          subscribe: (topic: string, callback: (event: unknown) => void) =>
+            this.subscribeRealtime(topic, callback),
         };
       }
       return {
         getOne: (id: string) => fake.getPlayer(id),
+        create: (body: Record<string, unknown>) => fake.createPlayer(body),
         getFullList: () => fake.listPlayers(),
         update: (
           id: string,
@@ -120,22 +252,10 @@ const mocks = vi.hoisted(() => {
           options: { headers: Record<string, string> },
         ) => fake.updatePlayer(id, body, options.headers),
         delete: (id: string) => fake.deletePlayer(id),
-        subscribe: async (
-          topic: string,
-          callback: (event: unknown) => void,
-        ) => {
-          fake.subscriptions.push({ topic, callback });
-          return async () => {};
-        },
+        subscribe: (topic: string, callback: (event: unknown) => void) =>
+          this.subscribeRealtime(topic, callback),
       };
     }
-
-    realtime = {
-      subscribe: async (topic: string, callback: (event: unknown) => void) => {
-        fake.subscriptions.push({ topic, callback });
-        return async () => {};
-      },
-    };
   }
 
   return { fake, FakePocketBase, ClientResponseError };
@@ -214,7 +334,10 @@ function deferred<Value>(): {
   return { promise, resolve, reject };
 }
 
+let visibilityListener: (() => void) | null = null;
+
 function installGlobals(): void {
+  visibilityListener = null;
   const storage = new Map<string, string>([
     ["soclover.roomId", game.id],
     ["soclover.playerId", LOCAL_PLAYER_ID],
@@ -226,10 +349,21 @@ function installGlobals(): void {
     removeItem: (key: string) => storage.delete(key),
   });
   vi.stubGlobal("document", {
-    addEventListener: vi.fn(),
+    addEventListener: (event: string, listener: () => void) => {
+      if (event === "visibilitychange") {
+        visibilityListener = listener;
+      }
+    },
     visibilityState: "visible",
   });
   vi.stubGlobal("window", { location: { hash: "" } });
+}
+
+function showPage(): void {
+  if (visibilityListener === null) {
+    throw new Error("The room did not listen for visibility changes.");
+  }
+  visibilityListener();
 }
 
 function subscription(topic: string): (event: unknown) => void {
@@ -793,5 +927,272 @@ describe("player write coalescing", () => {
 
     // The check and the move behind it went out as one save.
     expect(mocks.fake.updates).toHaveLength(2);
+  });
+});
+
+describe("room connection failures", () => {
+  it("reports a connection failure when the room cannot be created", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.createGameHandler = () =>
+      Promise.reject(new mocks.ClientResponseError(0));
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(roomModule.room.game).toBeNull();
+    expect(roomModule.room.status).toBe("idle");
+    expect(roomModule.getStoredName()).toBe("Carol");
+  });
+
+  it("reports a connection failure when joining a room fails", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.lookupGameHandler = () =>
+      Promise.reject(new mocks.ClientResponseError(0));
+
+    await expect(roomModule.joinRoom("ABCDE", "Carol")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(roomModule.room.game).toBeNull();
+    expect(roomModule.getStoredName()).toBe("Carol");
+  });
+
+  it("clears a new room and reports the failure when its first sync fails", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.subscribeFailure = {
+      topic: "PB_CONNECT",
+      error: new mocks.ClientResponseError(0),
+    };
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(roomModule.room.game).toBeNull();
+    expect(roomModule.room.players).toEqual([]);
+    expect(roomModule.room.playerId).toBeNull();
+    expect(roomModule.room.status).toBe("idle");
+    expect(roomModule.getStoredName()).toBe("Carol");
+    expect(localStorage.getItem("soclover.roomId")).toBeNull();
+    expect(localStorage.getItem("soclover.playerId")).toBeNull();
+    expect(mocks.fake.subscriptions).toEqual([]);
+  });
+
+  it("tears down a failed subscription, keeps its error and retries cleanly", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.subscribeFailure = {
+      topic: "*",
+      error: new mocks.ClientResponseError(0),
+    };
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(mocks.fake.subscriptions).toEqual([]);
+    expect(roomModule.room.status).toBe("idle");
+
+    mocks.fake.subscribeFailure = null;
+    await roomModule.createRoom("Carol", "en");
+
+    expect(roomModule.room.status).toBe("ready");
+    expect(mocks.fake.subscriptions).toHaveLength(3);
+  });
+
+  it("uses the awaited snapshot for the first connect and reloads on a later connect", async () => {
+    const roomModule = await loadRoom();
+    const readsBefore = mocks.fake.gameReads;
+
+    await roomModule.createRoom("Carol", "en");
+
+    expect(mocks.fake.gameReads - readsBefore).toBe(2);
+
+    const connect = mocks.fake.subscriptions.find(
+      (subscription) => subscription.topic === "PB_CONNECT",
+    );
+    if (connect === undefined) {
+      throw new Error("The room did not subscribe to reconnects.");
+    }
+    connect.callback({});
+    await vi.waitFor(() => expect(mocks.fake.gameReads - readsBefore).toBe(4));
+  });
+
+  it("makes the awaited snapshot read again when a reconnect arrives during its read", async () => {
+    const roomModule = await loadRoom();
+    const readsBefore = mocks.fake.gameReads;
+    const firstRead = deferred<unknown>();
+    let reads = 0;
+    mocks.fake.gameHandler = () => {
+      reads++;
+      return reads === 1 ? firstRead.promise : Promise.resolve(mocks.fake.game);
+    };
+
+    const creating = roomModule.createRoom("Carol", "en");
+    await vi.waitFor(() => expect(mocks.fake.gameReads - readsBefore).toBe(1));
+
+    const connect = mocks.fake.subscriptions.find(
+      (subscription) => subscription.topic === "PB_CONNECT",
+    );
+    if (connect === undefined) {
+      throw new Error("The room did not subscribe to reconnects.");
+    }
+    connect.callback({});
+
+    // The reconnect must invalidate the pending read, not start a second, unawaited reload.
+    expect(mocks.fake.gameReads - readsBefore).toBe(1);
+
+    firstRead.resolve(mocks.fake.game);
+    await creating;
+
+    expect(roomModule.room.status).toBe("ready");
+    expect(roomModule.room.players).toHaveLength(3);
+    expect(mocks.fake.gameReads - readsBefore).toBe(4);
+  });
+
+  it("invalidates the awaited snapshot when the page becomes visible during its read", async () => {
+    const roomModule = await loadRoom();
+    const readsBefore = mocks.fake.gameReads;
+    const firstRead = deferred<unknown>();
+    let reads = 0;
+    mocks.fake.gameHandler = () => {
+      reads++;
+      return reads === 1 ? firstRead.promise : Promise.resolve(mocks.fake.game);
+    };
+
+    const creating = roomModule.createRoom("Carol", "en");
+    await vi.waitFor(() => expect(mocks.fake.gameReads - readsBefore).toBe(1));
+
+    showPage();
+
+    // The visibility change must invalidate the pending read, not start a second, unawaited reload.
+    expect(mocks.fake.gameReads - readsBefore).toBe(1);
+
+    firstRead.resolve(mocks.fake.game);
+    await creating;
+
+    expect(roomModule.room.status).toBe("ready");
+    expect(roomModule.room.players).toHaveLength(3);
+    expect(mocks.fake.gameReads - readsBefore).toBe(4);
+
+    // Once the initial sync has settled, a visible page still reloads as before.
+    showPage();
+    await vi.waitFor(() => expect(mocks.fake.gameReads - readsBefore).toBe(6));
+  });
+
+  it("clears the room and keeps the connection error when the initial snapshot fails", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.gameHandler = () =>
+      Promise.reject(new mocks.ClientResponseError(0));
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(roomModule.room.game).toBeNull();
+    expect(roomModule.room.players).toEqual([]);
+    expect(roomModule.room.playerId).toBeNull();
+    expect(roomModule.room.status).toBe("idle");
+    expect(mocks.fake.subscriptions).toEqual([]);
+  });
+
+  it("does not report a connection failure when the snapshot ends the session", async () => {
+    const roomModule = await loadRoom();
+    let reads = 0;
+    mocks.fake.gameHandler = () => {
+      reads++;
+      return reads === 2
+        ? Promise.reject(new mocks.ClientResponseError(404))
+        : Promise.resolve(mocks.fake.game);
+    };
+
+    await expect(roomModule.createRoom("Carol", "en")).resolves.toBeUndefined();
+
+    expect(roomModule.room.game).toBeNull();
+    expect(roomModule.room.status).toBe("idle");
+  });
+
+  it("fails a retry explicitly while the client is in reconnect backoff", async () => {
+    const roomModule = await loadRoom();
+    const client = mocks.fake.clients[0];
+    if (client === undefined) {
+      throw new Error("The room did not create a client.");
+    }
+    mocks.fake.interrupt(client);
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(roomModule.room.status).toBe("idle");
+    expect(roomModule.room.game).toBeNull();
+    expect(mocks.fake.subscriptions).toEqual([]);
+    // The SDK keeps its reconnect timer while the client is in backoff; the retry must not pretend the room is live.
+    expect(client.realtime.reconnectTimer).toBe(true);
+
+    mocks.fake.reconnect(client);
+    await roomModule.createRoom("Carol", "en");
+
+    expect(roomModule.room.status).toBe("ready");
+    expect(client.realtime.isConnected).toBe(true);
+  });
+
+  it("does not show a room ready when the connection drops during activation", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.onClientConnected = (client) => {
+      mocks.fake.onClientConnected = null;
+      mocks.fake.interrupt(client);
+    };
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "connection",
+    });
+
+    expect(roomModule.room.game).toBeNull();
+    expect(roomModule.room.status).toBe("idle");
+    expect(mocks.fake.subscriptions).toEqual([]);
+  });
+
+  it("keeps a specific join failure", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.lookupGameHandler = () =>
+      Promise.reject(new mocks.ClientResponseError(404));
+
+    await expect(roomModule.joinRoom("ZZZZZ", "Carol")).rejects.toMatchObject({
+      name: "RoomError",
+      failure: "unknown-code",
+    });
+  });
+
+  it("propagates a join fault that is not a connection failure", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.lookupGameHandler = () =>
+      Promise.reject(new mocks.ClientResponseError(500));
+
+    await expect(roomModule.joinRoom("ABCDE", "Carol")).rejects.toMatchObject({
+      status: 500,
+    });
+  });
+
+  it("propagates an aborted create instead of calling it a connection failure", async () => {
+    const roomModule = await loadRoom();
+    mocks.fake.createGameHandler = () =>
+      Promise.reject(new mocks.ClientResponseError(0, "aborted", true));
+
+    await expect(roomModule.createRoom("Carol", "en")).rejects.toMatchObject({
+      status: 0,
+      isAbort: true,
+    });
   });
 });

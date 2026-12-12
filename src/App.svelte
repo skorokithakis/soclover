@@ -25,7 +25,7 @@
 
 {#if room.status === "restoring"}
   <LoadingScreen />
-{:else if room.game === null}
+{:else if room.status === "idle" || room.game === null}
   <JoinScreen />
 {:else if room.game.phase === "lobby"}
   <LobbyScreen />

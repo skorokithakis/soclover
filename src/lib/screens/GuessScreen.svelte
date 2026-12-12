@@ -175,6 +175,8 @@
     const remaining = SLOT_COUNT - filledCount;
     return `Put in ${remaining} more ${remaining === 1 ? "card" : "cards"}`;
   });
+  // The disabled "Put in more cards" label is a status, not an action. Pinning it would cover the cards the player still has to place, so it stays in the flow until a real check or progression action replaces it.
+  const pinMainAction = $derived(done || filledCount === SLOT_COUNT);
 
   const dragCard = $derived(
     drag === null || cards === null ? null : cards[drag.cardIndex],
@@ -653,7 +655,7 @@
 
     <!-- The author may move the game on once the clover is done, as before. Only players outside the round never get the button, because the actions assume a round player. -->
     {#if canAct || (authorIsLocal && done)}
-      <div class="main-action">
+      <div class="main-action" class:pinned={pinMainAction}>
         <Button
           variant="primary"
           disabled={busy ||
@@ -749,7 +751,7 @@
   .pool {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--spacing-12);
+    gap: var(--pool-gap);
     padding-left: 2px;
   }
 
@@ -782,6 +784,16 @@
   .main-action {
     display: grid;
     margin-top: auto;
+  }
+
+  /* The action is the last thing on the screen, so a sticky bottom keeps it in view on a short phone without changing the reading order. The full-bleed page colour hides the cards and their shadows that scroll underneath it, so no edge shows beside the bar. */
+  .main-action.pinned {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin-inline: -15px;
+    padding: var(--spacing-8) 15px var(--spacing-12);
+    background: var(--colour-page);
   }
 
   .drag-layer {
@@ -821,6 +833,13 @@
 
     .main-action {
       order: 6;
+    }
+
+    .main-action.pinned {
+      position: static;
+      margin-inline: 0;
+      padding: 0;
+      background: none;
     }
   }
 </style>
