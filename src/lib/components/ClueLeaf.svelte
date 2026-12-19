@@ -186,9 +186,8 @@
     text-align: center;
   }
 
+  /* The yellow leaf is the only text field on the clue screen, so its fill and the caret already show where typing goes. A ring inside the leaf's own border looked like a second, cramped border. */
   .content :global(input:focus-visible) {
-    outline: 2px solid var(--colour-ink);
-    outline-offset: 2px;
-    border-radius: var(--spacing-6);
+    outline: none;
   }
 </style>
